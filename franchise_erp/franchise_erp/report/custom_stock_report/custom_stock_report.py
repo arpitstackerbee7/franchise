@@ -592,8 +592,39 @@ class StockBalanceReport:
 		# ---------- Latest supplier per (item, warehouse) ----------
 		pr_data = frappe.db.sql(
 			"""
-			SELECT item_code, warehouse, supplier, posting_date FROM (
-				SELECT pri.item_code, pri.warehouse, pr.supplier, pr.posting_date,
+			SELECT t.item_code, t.warehouse, t.supplier, t.posting_date, t.entry_no, t.entry_doctype,
+				COALESCE(
+					(SELECT pi2.bill_no
+						FROM `tabPurchase Invoice Item` pii2
+						INNER JOIN `tabPurchase Invoice` pi2 ON pi2.name = pii2.parent
+						WHERE pii2.pr_detail = t.pri_name
+							AND pii2.docstatus = 1 AND pi2.docstatus = 1
+							AND IFNULL(pi2.bill_no, '') != ''
+						LIMIT 1),
+					(SELECT pi3.bill_no
+						FROM `tabPurchase Invoice Item` pii3
+						INNER JOIN `tabPurchase Invoice` pi3 ON pi3.name = pii3.parent
+						WHERE pii3.purchase_receipt = t.entry_no
+							AND pii3.item_code = t.item_code
+							AND pii3.docstatus = 1 AND pi3.docstatus = 1
+							AND IFNULL(pi3.bill_no, '') != ''
+						LIMIT 1),
+					(SELECT pi4.bill_no
+						FROM `tabPurchase Invoice Item` pii4
+						INNER JOIN `tabPurchase Invoice` pi4 ON pi4.name = pii4.parent
+						WHERE t.is_return = 1
+							AND pii4.purchase_receipt = t.return_against
+							AND pii4.item_code = t.item_code
+							AND pii4.docstatus = 1 AND pi4.docstatus = 1
+							AND IFNULL(pi4.bill_no, '') != ''
+						LIMIT 1),
+					NULLIF(t.supplier_delivery_note, '')
+				) AS bill_no
+			FROM (
+				SELECT pri.name AS pri_name, pri.item_code, pri.warehouse,
+					pr.supplier, pr.posting_date, pr.name AS entry_no,
+					'Purchase Receipt' AS entry_doctype,
+					pr.is_return, pr.return_against, pr.supplier_delivery_note,
 					ROW_NUMBER() OVER (
 						PARTITION BY pri.item_code, pri.warehouse
 						ORDER BY pr.posting_date DESC, pr.creation DESC
@@ -603,7 +634,8 @@ class StockBalanceReport:
 				WHERE pr.docstatus = 1
 					AND pr.posting_date <= %(to_date)s
 					AND pri.item_code IN %(items)s
-			) t WHERE rn = 1
+			) t
+			WHERE t.rn = 1
 			""",
 			params,
 			as_dict=True,
@@ -611,9 +643,12 @@ class StockBalanceReport:
 
 		pi_data = frappe.db.sql(
 			"""
-			SELECT item_code, warehouse, supplier, posting_date FROM (
-				SELECT pii.item_code, pii.warehouse, pi.supplier, pi.posting_date,
-					ROW_NUMBER() OVER (
+			SELECT item_code, warehouse, supplier, posting_date, entry_no, entry_doctype, bill_no FROM (
+	SELECT pii.item_code, pii.warehouse, pi.supplier, pi.posting_date,
+		pi.name AS entry_no,
+		'Purchase Invoice' AS entry_doctype,
+		pi.bill_no AS bill_no,
+		ROW_NUMBER() OVER (
 						PARTITION BY pii.item_code, pii.warehouse
 						ORDER BY pi.posting_date DESC, pi.creation DESC
 					) AS rn
@@ -631,9 +666,12 @@ class StockBalanceReport:
 
 		scr_data = frappe.db.sql(
 			"""
-			SELECT item_code, warehouse, supplier, posting_date FROM (
-				SELECT scri.item_code, scri.warehouse, scr.supplier, scr.posting_date,
-					ROW_NUMBER() OVER (
+			SELECT item_code, warehouse, supplier, posting_date, entry_no, entry_doctype, bill_no FROM (
+	SELECT scri.item_code, scri.warehouse, scr.supplier, scr.posting_date,
+		scr.name AS entry_no,
+		'Subcontracting Receipt' AS entry_doctype,
+		scr.supplier_delivery_note AS bill_no,
+		ROW_NUMBER() OVER (
 						PARTITION BY scri.item_code, scri.warehouse
 						ORDER BY scr.posting_date DESC, scr.creation DESC
 					) AS rn
@@ -652,13 +690,18 @@ class StockBalanceReport:
 		# (this site's Serial No has no purchase_document_type field)
 		serial_data = frappe.db.sql(
 			"""
-			SELECT item_code, warehouse, supplier, posting_date FROM (
-				SELECT
-					sn.item_code,
-					sn.warehouse,
-					COALESCE(pr.supplier, pi.supplier, scr.supplier) AS supplier,
-					COALESCE(pr.posting_date, pi.posting_date, scr.posting_date) AS posting_date,
-					ROW_NUMBER() OVER (
+			SELECT item_code, warehouse, supplier, posting_date, entry_no, entry_doctype, bill_no FROM (
+	SELECT
+		sn.item_code,
+		sn.warehouse,
+		COALESCE(pr.supplier, pi.supplier, scr.supplier) AS supplier,
+		COALESCE(pr.posting_date, pi.posting_date, scr.posting_date) AS posting_date,
+		COALESCE(pr.name, pi.name, scr.name) AS entry_no,
+		CASE WHEN pr.name IS NOT NULL THEN 'Purchase Receipt'
+		     WHEN pi.name IS NOT NULL THEN 'Purchase Invoice'
+		     ELSE 'Subcontracting Receipt' END AS entry_doctype,
+		COALESCE(pi.bill_no, pr.supplier_delivery_note, scr.supplier_delivery_note) AS bill_no,
+		ROW_NUMBER() OVER (
 						PARTITION BY sn.item_code, sn.warehouse
 						ORDER BY COALESCE(pr.posting_date, pi.posting_date, scr.posting_date) DESC,
 							sn.creation DESC
@@ -689,7 +732,13 @@ class StockBalanceReport:
 				if not d.supplier:
 					continue
 
-				info = {"supplier": d.supplier, "date": d.posting_date}
+				info = {
+	"supplier": d.supplier,
+	"date": d.posting_date,
+	"entry_no": d.entry_no,
+	"entry_doctype": d.entry_doctype,
+	"bill_no": d.bill_no,
+}
 
 				if d.warehouse:
 					wh_map.setdefault((d.item_code, d.warehouse), info)
@@ -722,15 +771,17 @@ class StockBalanceReport:
 
 			party_name = None
 			supplier_date = None
+			info = {}
 
 			if key in opening_wh_set:
 				# 1. Opening stock
 				party_name = OPENING_SUPPLIER
 			else:
 				# 2 & 3. Purchase based supplier (warehouse level, then item level)
-				info = wh_map.get(key) or item_map.get(row.item_code) or {}
-				party_name = info.get("supplier")
-				supplier_date = info.get("date")
+				info = wh_map.get(key) or {}
+				fallback = item_map.get(row.item_code) or {}
+				party_name = info.get("supplier") or fallback.get("supplier")
+				supplier_date = info.get("date") or fallback.get("date")
 
 			# 4. Stock Entry / Sales Return / Delivery Note return / no purchase record
 			if not party_name:
@@ -738,6 +789,9 @@ class StockBalanceReport:
 
 			row.party_name = party_name
 			row.last_stock_in_date = last_in_map.get(key) or supplier_date
+			row.entry_no = info.get("entry_no")
+			row.entry_doctype = info.get("entry_doctype")
+			row.bill_no = info.get("bill_no")
 
 		self.set_party_city()
 
@@ -874,6 +928,19 @@ class StockBalanceReport:
 				"fieldtype": "Date",
 				"width": 120,
 			},
+			{
+	"label": _("Stock Receipt Entry No."),
+	"fieldname": "entry_no",
+	"fieldtype": "Dynamic Link",
+	"options": "entry_doctype",
+	"width": 160,
+},
+{
+	"label": _("Party Invoice No."),
+	"fieldname": "bill_no",
+	"fieldtype": "Data",
+	"width": 140,
+},
 			{
 				"label": _("Serial No."),
 				"fieldname": "serial_no",

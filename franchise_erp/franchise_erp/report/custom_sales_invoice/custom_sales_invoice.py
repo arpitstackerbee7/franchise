@@ -168,6 +168,27 @@ def get_columns():
 			"fieldtype": "Data",
 			"width": 170,
 		},
+				{
+			"label": _("Item STD"),
+			"fieldname": "item_std",
+			"fieldtype": "Currency",
+			"options": "currency",
+			"width": 120,
+		},
+		{
+			"label": _("WSP"),
+			"fieldname": "item_wsp",
+			"fieldtype": "Currency",
+			"options": "currency",
+			"width": 120,
+		},
+		{
+			"label": _("Brand Name"),
+			"fieldname": "brand_name",
+			"fieldtype": "Link",
+			"options": "Brand",
+			"width": 150,
+		},
 	]
 
 
@@ -231,6 +252,7 @@ def get_data(filters):
 
 			# ---------------- ITEM ----------------
 			item.custom_sup_design_no.as_("sup_design_no"),
+			item.brand.as_("brand_name"),
 		)
 		.where(si.docstatus == 1)
 	)
@@ -275,15 +297,23 @@ def get_data(filters):
 	).run(as_dict=True)
 
 	# ---------------- SUPPLIER LOOKUP (BULK) ----------------
+
 	frappe.local.cs_supplier_cache = {}
 
 	suppliers = bulk_resolve_suppliers(data)
+
+	# ---------------- ITEM PRICE (STD / WSP) BULK ----------------
+	price_map = get_item_prices({r.get("item_code") for r in data})
 
 	for row in data:
 		supplier = suppliers.get(row.get("sales_invoice_item"))
 
 		row["supplier_name"] = supplier
 		row["supplier_agent"] = get_supplier_agent(supplier)
+
+		prices = price_map.get(row.get("item_code"), {})
+		row["item_std"] = prices.get("STD")
+		row["item_wsp"] = prices.get("WSP")
 
 	return data
 
@@ -304,6 +334,44 @@ def _chunks(items, size=1000):
 
 	for i in range(0, len(items), size):
 		yield items[i:i + size]
+
+PRICE_LISTS = ("STD", "WSP")
+
+
+def get_item_prices(item_codes):
+	"""
+	Returns {item_code: {"STD": rate, "WSP": rate}}
+	Ek item ki ek price list me multiple rows hon to
+	latest valid_from wali (phir latest modified) price li jati hai.
+	"""
+	result = {}
+	item_codes = [i for i in item_codes if i]
+
+	if not item_codes:
+		return result
+
+	today = frappe.utils.today()
+
+	for chunk in _chunks(item_codes):
+		rows = frappe.db.sql(
+			"""
+			SELECT item_code, price_list, price_list_rate
+			FROM `tabItem Price`
+			WHERE item_code IN %(items)s
+				AND price_list IN %(price_lists)s
+				AND (valid_from IS NULL OR valid_from <= %(today)s)
+				AND (valid_upto IS NULL OR valid_upto >= %(today)s)
+			ORDER BY valid_from ASC, modified ASC
+			""",
+			{"items": tuple(chunk), "price_lists": PRICE_LISTS, "today": today},
+			as_dict=True,
+		)
+
+		# ASC order: baad wali (latest) row pehle wali ko overwrite karti hai
+		for r in rows:
+			result.setdefault(r.item_code, {})[r.price_list] = r.price_list_rate
+
+	return result
 
 
 TZU_COMPANY = "TZU Lifestyle Private Limited"
