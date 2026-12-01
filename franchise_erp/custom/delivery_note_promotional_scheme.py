@@ -54,8 +54,8 @@ def apply_promotions(doc, method=None):
         return
     
     # Don't apply promotion for Stock Taking Delivery Notes
-    if doc.get("custom_stock_taking"):
-        return
+    # if doc.get("custom_stock_taking"):
+    #     return
     # Don't apply promotion for Internal Customers
     if doc.customer:
         is_internal_customer = frappe.db.get_value(
