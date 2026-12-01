@@ -1465,3 +1465,138 @@ Response: {response.text}
             frappe.get_traceback(),
             "PO WhatsApp - Send Error"
         )
+
+
+
+# On Sales Invoice submit (if the TZU Setting checkbox is enabled), sends the Packing Slip xlsx
+# to the WhatsApp Group Ids of the customer's company via Green API (runs as a background job).
+def get_packing_excel_bytes(sales_invoice):
+    doc = frappe.get_doc("Sales Invoice", sales_invoice)
+
+    item_codes = list({i.item_code for i in doc.items if i.item_code})
+    item_map = {
+        d.name: d
+        for d in frappe.get_all(
+            "Item",
+            filters={"name": ["in", item_codes]},
+            fields=[
+                "name",
+                "custom_group_collection",
+                "custom_top_fabrics",
+                "custom_colour_name",
+                "custom_size",
+                "custom_barcode_code",
+            ],
+            limit_page_length=0,
+        )
+    }
+
+    wb = Workbook()
+    ws = wb.active
+    ws.title = "Packing Slip"
+
+    ws.merge_cells("A1:L1")
+    ws["A1"] = f"{(doc.customer_name or '').upper()} - PACKING SLIP"
+    ws["A1"].font = Font(bold=True)
+    ws["A1"].fill = PatternFill("solid", fgColor="FFFF00")
+    ws["A1"].alignment = Alignment(horizontal="center")
+
+    headers = ["Invoice", "Date", "Serial", "HSN", "Style", "Dept", "Fabric",
+               "Color", "Size", "Qty", "MRP", "Amount"]
+    ws.append(headers)
+    for c in ws[2]:
+        c.font = Font(bold=True)
+
+    total_qty = 0
+    total_amt = 0
+    for it in doc.items:
+        m = item_map.get(it.item_code) or {}
+        qty = it.qty or 0
+        amt = it.amount or 0
+        total_qty += qty
+        total_amt += amt
+        serial = (it.serial_no or "").split("\n")[0].strip()
+        ws.append([
+            doc.name,
+            str(doc.posting_date),
+            serial,
+            it.gst_hsn_code or "",
+            m.get("custom_barcode_code") or "",
+            m.get("custom_group_collection") or "",
+            m.get("custom_top_fabrics") or "",
+            m.get("custom_colour_name") or "",
+            m.get("custom_size") or "",
+            qty,
+            it.price_list_rate or 0,
+            round(amt, 2),
+        ])
+
+    ws.append(["", "", "", "", "", "", "", "", "Total", total_qty, "", round(total_amt, 2)])
+    for c in ws[ws.max_row]:
+        c.font = Font(bold=True)
+
+    from openpyxl.utils import get_column_letter
+    for i in range(1, 13):
+        ws.column_dimensions[get_column_letter(i)].width = 16
+
+    buf = BytesIO()
+    wb.save(buf)
+    return buf.getvalue()
+
+from io import BytesIO
+from openpyxl import Workbook
+from openpyxl.styles import Font, PatternFill, Alignment
+
+def send_packing_excel_on_submit(doc, method=None):
+    if not frappe.db.get_single_value("TZU Setting", "enable_packing_excel_whatsapp"):
+        return
+
+    company = frappe.db.get_value("Customer", doc.customer, "represents_company")
+    if not company:
+        return
+
+    frappe.enqueue(
+        "franchise_erp.path.to.send_whatsapp_notification.send_packing_excel_whatsapp",
+        queue="short",
+        sales_invoice=doc.name,
+        company=company,
+        enqueue_after_commit=True,
+    )
+
+
+def send_packing_excel_whatsapp(sales_invoice, company):
+    group_ids = frappe.get_all(
+        "WhatsApp Group Id",
+        filters={"parent": company, "parenttype": "Company"},
+        pluck="whatsapp_group_id",
+    )
+    group_ids = [g.strip() for g in group_ids if g and g.strip()]
+    if not group_ids:
+        return
+
+    content = get_packing_excel_bytes(sales_invoice)   # <-- neeche dekho
+    filename = f"Packing_{sales_invoice.replace('/', '-')}.xlsx"
+
+    
+    file_url = "https://7103.api.greenapi.com/waInstance7103539592/sendFileByUpload/9bd7cdb7db404e729b55044c571c040477707783b0da43dda5"
+
+
+    for chatId in group_ids:
+        if "@g.us" not in chatId:
+            chatId += "@g.us"
+        try:
+            response = requests.post(
+                file_url,
+                data={
+                    "chatId": chatId,
+                    "caption": f"Packing Excel - {sales_invoice}",
+                    "fileName": filename,
+                },
+                files={"file": (filename, content,
+                        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")},
+                timeout=60,
+            )
+            if response.status_code != 200:
+                frappe.log_error(response.text, f"Packing Excel WhatsApp Failed {chatId}")
+        except Exception:
+            frappe.log_error(frappe.get_traceback(), f"Packing Excel WhatsApp Error {chatId}")

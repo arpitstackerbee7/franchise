@@ -115,6 +115,9 @@ doc_events = {
         #     "bulk_sales_return.auto_submit_linked_delivery_note_return"
         # )
         # "on_submit": "franchise_erp.custom.sales_invoice.update_serial_no_mrp"
+        "Sales Invoice": {
+        "on_submit": "franchise_erp.send_whatsapp_notification.send_packing_excel_on_submit"
+    }
     },
     "Purchase Order": {
         "autoname": "franchise_erp.utils.fy_naming.company_fy_autoname",
