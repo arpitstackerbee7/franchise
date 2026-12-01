@@ -1548,7 +1548,7 @@ from openpyxl import Workbook
 from openpyxl.styles import Font, PatternFill, Alignment
 
 def send_packing_excel_on_submit(doc, method=None):
-    if not frappe.db.get_single_value("TZU Setting", "enable_packing_excel_whatsapp"):
+    if not frappe.db.get_single_value("TZU Setting", "enable_packing_excel_whatsapp_on_invoice_submit"):
         return
 
     company = frappe.db.get_value("Customer", doc.customer, "represents_company")
