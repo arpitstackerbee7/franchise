@@ -1556,7 +1556,7 @@ def send_packing_excel_on_submit(doc, method=None):
         return
 
     frappe.enqueue(
-        "franchise_erp.path.to.send_whatsapp_notification.send_packing_excel_whatsapp",
+        "franchise_erp.send_whatsapp_notification.send_packing_excel_whatsapp",
         queue="short",
         sales_invoice=doc.name,
         company=company,
