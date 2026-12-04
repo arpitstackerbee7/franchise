@@ -60,7 +60,13 @@ frappe.ui.form.on("Subcontracting Receipt", {
         if (frm.is_new() && !frm.doc.amended_from) {
             frappe.after_ajax(() => {
                 if (frm.doc.items) {
-                    frm.doc.items.forEach(function (row) {
+                    // frm.doc.items.forEach(function (row) {
+                    //     row.received_qty = 0;
+                    //     row.qty = 0;
+                    // });
+                     frm.doc.items.forEach(function (row) {
+                        // Do not wipe quantities of rows fetched from a Subcontracting Order
+                        if (row.subcontracting_order) return;
                         row.received_qty = 0;
                         row.qty = 0;
                     });

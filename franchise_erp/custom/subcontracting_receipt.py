@@ -7,14 +7,43 @@ from erpnext.subcontracting.doctype.subcontracting_receipt.subcontracting_receip
     SubcontractingReceipt
 )
 
+# class CustomSubcontractingReceipt(SubcontractingReceipt):
+
+#     def validate_items_qty(self):
+#         for item in self.items:
+
+
+#             if not item.qty and item.received_qty:
+#                 item.qty = item.received_qty
+
+#         super().validate_items_qty()
+
+
 class CustomSubcontractingReceipt(SubcontractingReceipt):
 
     def validate_items_qty(self):
         for item in self.items:
+            if not item.qty and not item.rejected_qty:
+                # received_qty bhari ho to wahi
+                if item.received_qty:
+                    item.qty = item.received_qty
 
-
-            if not item.qty and item.received_qty:
-                item.qty = item.received_qty
+                # warna us row ke Job Work Order ki pending qty
+                elif item.get("subcontracting_order_item"):
+                    sco = frappe.db.get_value(
+                        "Subcontracting Order Item",
+                        item.subcontracting_order_item,
+                        ["qty", "received_qty", "custom_wastage_qty"],
+                        as_dict=True,
+                    )
+                    if sco:
+                        pending = (
+                            flt(sco.qty)
+                            - flt(sco.received_qty)
+                            - flt(sco.custom_wastage_qty)
+                        )
+                        if pending > 0:
+                            item.qty = pending
 
         super().validate_items_qty()
 

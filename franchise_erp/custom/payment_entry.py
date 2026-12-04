@@ -1,5 +1,6 @@
 import frappe
-from frappe.utils import getdate
+#from frappe.utils import getdate
+from frappe.utils import add_days, cint, getdate
 from frappe.utils import today
 from frappe import _
 
@@ -108,6 +109,32 @@ from frappe import _
 #             original_base_paid_amount - discount,
 #             update_modified=False
 #         )
+def get_discount_upto_date(pi):
+    """Supplier buffer days > Supplier invoice due date days > old PI fallback."""
+    supplier = frappe.db.get_value(
+        "Supplier",
+        pi.supplier,
+        [
+            "custom_buffer_allowed_time",
+            "custom_invoice_due_date_days",
+            "custom_invoice_due_date_based_on",
+        ],
+        as_dict=True,
+    ) or {}
+
+    days = cint(supplier.get("custom_buffer_allowed_time")) or cint(
+        supplier.get("custom_invoice_due_date_days")
+    )
+
+    if days:
+        if supplier.get("custom_invoice_due_date_based_on") == "Posting Date":
+            base_date = pi.posting_date
+        else:
+            base_date = pi.bill_date or pi.posting_date
+        return add_days(getdate(base_date), days)
+
+    # Old fallback when supplier has neither buffer nor due days
+    return pi.custom_buffer_due_date or pi.due_date
 
 
 def apply_early_payment_discount(doc, method):
@@ -128,9 +155,10 @@ def apply_early_payment_discount(doc, method):
         pi = frappe.get_doc("Purchase Invoice", ref.reference_name)
 
         # Decide last eligible discount date
-        discount_upto_date = pi.custom_buffer_due_date or pi.due_date
+        # Decide last eligible discount date (buffer > due days > old fallback)
+        discount_upto_date = get_discount_upto_date(pi)
 
-        if getdate(doc.posting_date) > getdate(discount_upto_date):
+        if not discount_upto_date or getdate(doc.posting_date) > getdate(discount_upto_date):
             continue
 
         supplier = frappe.db.get_value(
