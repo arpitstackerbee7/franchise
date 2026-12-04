@@ -203,11 +203,11 @@ doc_events = {
     },
     "Payment Entry":{
         "autoname": "franchise_erp.utils.fy_naming.company_fy_autoname",
-        "on_submit":"franchise_erp.custom.payment_entry.apply_early_payment_discount",
+        "on_submit":"franchise_erp.custom.cash_discount.apply_early_payment_discount",
         "validate": [
             "franchise_erp.custom.back_date_validation.validate_back_date",
-            "franchise_erp.custom.payment_entry.validate_duplicate_cheque_no",
-            "franchise_erp.custom.payment_entry.set_invoice_total"
+            "franchise_erp.custom.cash_discount.validate_duplicate_cheque_no",
+            "franchise_erp.custom.cash_discount.set_invoice_total"
             ]
     },
     "BOM": {
@@ -419,7 +419,7 @@ override_doctype_class = {
     "Leave Encashment": "franchise_erp.overrides.custom_leave_encashment.CustomLeaveEncashment",
     "Leave Application": "franchise_erp.overrides.custom_leave_application.CustomLeaveApplication",
     "Auto Repeat": "franchise_erp.overrides.auto_repeat.CustomAutoRepeat",
-    "Payment Entry": "franchise_erp.custom.payment_entry.CustomPaymentEntry",
+    "Payment Entry": "franchise_erp.custom.cash_discount.CustomPaymentEntry",
     "Full and Final Statement": "franchise_erp.overrides.full_and_final_statement.CustomFullandFinalStatement",
     "Role Profile": "franchise_erp.overrides.role_profile.CustomRoleProfile",
     "Purchase Receipt": "franchise_erp.overrides.purchase_receipt.PurchaseReceipt",
@@ -537,6 +537,7 @@ doctype_list_js = {
     "Sales Invoice": "public/js/sales_invoice_list.js",
     "Delivery Note": "public/js/delivery_note_list.js",
     "Advance e-Waybill Log": "public/js/advance_ewaybill_log_list.js",
+    "Subcontracting Receipt": "public/js/job_work_receipt_list.js",
 }
 
 # doctype_tree_js = {"doctype" : "public/js/doctype_tree.js"}
