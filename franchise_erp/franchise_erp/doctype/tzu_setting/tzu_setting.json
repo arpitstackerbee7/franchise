@@ -33,6 +33,7 @@
   "is_margin_calculate_on_dn",
   "enable_po_notification",
   "enable_packing_excel_whatsapp_on_invoice_submit",
+  "enable_invoice_pdf_whatsapp_group_on_invoice_submit",
   "dynamic_set_value_section",
   "sis_debit_note_supplier",
   "sis_debit_note_company",
@@ -284,13 +285,19 @@
    "fieldname": "enable_packing_excel_whatsapp_on_invoice_submit",
    "fieldtype": "Check",
    "label": "Enable Packing Excel WhatsApp on Invoice Submit"
+  },
+  {
+   "default": "0",
+   "fieldname": "enable_invoice_pdf_whatsapp_group_on_invoice_submit",
+   "fieldtype": "Check",
+   "label": "Enable Invoice PDF WhatsApp Group on Invoice Submit"
   }
  ],
  "grid_page_length": 50,
  "index_web_pages_for_search": 1,
  "issingle": 1,
  "links": [],
- "modified": "2026-12-01 12:21:16.940953",
+ "modified": "2026-12-05 14:30:54.546004",
  "modified_by": "Administrator",
  "module": "Franchise Erp",
  "name": "TZU Setting",

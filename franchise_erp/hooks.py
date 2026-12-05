@@ -118,6 +118,7 @@ doc_events = {
 
         "on_submit": [
         "franchise_erp.send_whatsapp_notification.send_packing_excel_on_submit",
+        "franchise_erp.send_whatsapp_notification.send_invoice_pdf_on_submit",
     ],
     },
     "Purchase Order": {
