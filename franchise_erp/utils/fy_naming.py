@@ -40,6 +40,28 @@ DOCTYPE_PREFIX = {
     "POS Invoice": "POS",
 }
 
+JOURNAL_ENTRY_PREFIX = {
+    "Credit Note":  "ACC/CD",
+    "Debit Note":   "ACC/DN",
+    "Contra Entry": "ACC/CT",
+    "Bank Entry":   "ACC/BE",
+    "Cash Entry":   "ACC/CE",
+}
+
+PAYMENT_ENTRY_PREFIX = {
+    "Receive": "REC",
+    # "Pay": "PV",  # Pay ke liye DOCTYPE_PREFIX wala PV hi rahega
+}
+
+STOCK_ENTRY_PREFIX = {
+    "Material Issue":    "MI",
+    "Material Receipt":  "MR",
+    "Material Transfer": "SJ",
+    "Repack":            "SJ",
+    # "Manufacture":     "SJ",
+}
+
+
 
 RETURN_PREFIX_MAP = {
     "Sales Invoice": "SR",
@@ -150,6 +172,15 @@ def company_fy_autoname(doc, method=None):
         return
 
     prefix = DOCTYPE_PREFIX.get(doc.doctype)
+
+    if doc.doctype == "Journal Entry":
+        prefix = JOURNAL_ENTRY_PREFIX.get(doc.voucher_type, prefix)
+
+    if doc.doctype == "Payment Entry":
+        prefix = PAYMENT_ENTRY_PREFIX.get(doc.payment_type, prefix)
+
+    if doc.doctype == "Stock Entry":
+        prefix = STOCK_ENTRY_PREFIX.get(doc.stock_entry_type, prefix)
 
     if doc.doctype == "POS Invoice" and doc.pos_profile:
         profile_code = re.sub(r"[^A-Za-z0-9]", "", doc.pos_profile)[:1].upper()
