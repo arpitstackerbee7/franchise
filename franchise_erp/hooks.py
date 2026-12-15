@@ -167,7 +167,6 @@ doc_events = {
 },
 
     "Stock Reconciliation": {
-    "autoname": "franchise_erp.utils.fy_naming.company_fy_autoname",
     "validate": [
         "franchise_erp.custom.back_date_validation.validate_back_date",
     ]
@@ -283,7 +282,7 @@ doc_events = {
     ]
 },
 "Subcontracting Receipt": {
-    "autoname": "franchise_erp.utils.fy_naming.company_fy_autoname",
+    
 
     "validate": [
         "franchise_erp.custom.back_date_validation.validate_back_date",

@@ -3026,7 +3026,8 @@ def create_or_update_letterhead():
     frappe.db.commit()
 
 
-from frappe.utils import get_datetime, now_datetime, time_diff_in_seconds
+import frappe
+from frappe.utils import get_datetime, now_datetime
 
 
 def on_checkin(doc, method=None):
@@ -3036,19 +3037,19 @@ def on_checkin(doc, method=None):
         return
 
     
-    if abs(time_diff_in_seconds(now_datetime(), doc.time)) > 30 * 60:
+    if get_datetime(doc.time).date() != now_datetime().date():
         return
 
     emp = frappe.db.get_value(
         "Employee", doc.employee,
-        ["custom_employee_category", "whatsapp_group_id"], as_dict=True,
+        ["custom_employee_category", "custom_whatsapp_group_id__name"], as_dict=True,
     )
 
     
     if not emp or emp.custom_employee_category != "SIS Staff":
         return
 
-    if not emp.whatsapp_group_id:
+    if not emp.custom_whatsapp_group_id__name:
         return
 
     frappe.enqueue(
@@ -3062,7 +3063,7 @@ def send_checkin_message(checkin):
     doc = frappe.get_doc("Employee Checkin", checkin)
     emp = frappe.db.get_value(
         "Employee", doc.employee,
-        ["employee_name", "whatsapp_group_id"], as_dict=True,
+        ["employee_name", "custom_whatsapp_group_id__name"], as_dict=True,
     )
 
     label = "Check-In" if doc.log_type == "IN" else "Check-Out"
@@ -3074,11 +3075,19 @@ def send_checkin_message(checkin):
     ]
 
     lat, lng = doc.get("latitude"), doc.get("longitude")
+
+    # Fallback: take coordinates from the Location named in device_id
+    if not (lat and lng) and doc.device_id:
+        loc = frappe.db.get_value(
+            "Location", doc.device_id, ["latitude", "longitude"], as_dict=True
+        )
+        if loc:
+            lat, lng = loc.latitude, loc.longitude
     if lat and lng:
         lines += ["", f"Google Location: https://www.google.com/maps/?q={lat},{lng}&marker={lat},{lng}"]
 
     try:
-        send_to_group(emp.whatsapp_group_id, "\n".join(lines))
+        send_to_group(emp.custom_whatsapp_group_id__name, "\n".join(lines))
     except Exception:
         frappe.log_error(frappe.get_traceback(), "Checkin WhatsApp message failed")
 
