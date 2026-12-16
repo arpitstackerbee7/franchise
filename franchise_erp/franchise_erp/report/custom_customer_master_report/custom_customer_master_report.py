@@ -1,9 +1,9 @@
 import frappe
 from frappe import _
 
-# Change these if the custom fieldnames are different
-COMPANY_FIELD = "company"
-AGENT_FIELD = "agent"
+
+COMPANY_FIELD = "custom_company"
+AGENT_FIELD = "custom_agent"
 
 
 def execute(filters=None):
