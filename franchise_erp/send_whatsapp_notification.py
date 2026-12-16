@@ -1666,3 +1666,26 @@ def send_invoice_pdf_whatsapp_group(sales_invoice, company):
                 frappe.log_error(response.text, f"Invoice PDF WhatsApp Failed {chatId}")
         except Exception:
             frappe.log_error(frappe.get_traceback(), f"Invoice PDF WhatsApp Error {chatId}")
+
+
+def send_checkin_group_message(group_id, message):
+    chatId = (group_id or "").strip()
+    if not chatId:
+        return
+
+    if "@g.us" not in chatId:
+        chatId += "@g.us"
+
+    url = "https://7103.api.greenapi.com/waInstance7103539592/sendMessage/9bd7cdb7db404e729b55044c571c040477707783b0da43dda5"
+
+    try:
+        response = requests.post(
+            url,
+            json={"chatId": chatId, "message": message},
+            headers={"Content-Type": "application/json"},
+            timeout=30,
+        )
+        if response.status_code != 200:
+            frappe.log_error(response.text, f"Checkin WhatsApp Failed {chatId}")
+    except Exception:
+        frappe.log_error(frappe.get_traceback(), f"Checkin WhatsApp Error {chatId}")

@@ -1,5 +1,6 @@
 import frappe
-from frappe.utils import flt, cint
+#from frappe.utils import flt, cint
+from frappe.utils import flt, cstr, cint
 
 # @frappe.whitelist()
 # def calculate_sis_values(customer, rate):
@@ -251,6 +252,12 @@ def calculate_sis_values(customer, rate):
 
 
 def apply_sis_pricing(doc, method=None):
+
+    # Consolidated POS invoices are already priced; skip (also avoids set_missing_values wiping payments)
+    if doc.flags.get("is_consolidated"):
+        return
+    if is_consolidated(doc):
+        return   
 
     if not doc.customer:
         return
@@ -1235,6 +1242,11 @@ from frappe.utils import getdate, today, flt
 #         )
 def validate_overdue_invoice(doc, method):
 
+    if doc.flags.get("is_consolidated"):
+        return
+    if is_consolidated(doc):
+        return
+
     # 🔥 ERPNext bypass
     if doc.flags.get("ignore_credit_limit"):
         return
@@ -1513,6 +1525,10 @@ def apply_sales_term(doc, method):
     # =========================================
     # ONLY EXTERNAL CUSTOMER
     # =========================================
+    if doc.flags.get("is_consolidated"):
+        return
+    if is_consolidated(doc):
+        return
     if doc.is_internal_customer:
         return
 
@@ -1872,6 +1888,9 @@ import frappe
 
 def validate_sales_invoice(doc, method):
 
+    if is_consolidated(doc):
+        return
+
     dn_required = frappe.db.get_single_value("Selling Settings", "dn_required")
 
     # ✅ SAFE CHECK
@@ -1917,6 +1936,14 @@ from franchise_erp.custom.sales_invoice_return import (
 
 
 class CustomSalesInvoice(SalesInvoice):
+
+    def set_pos_fields(self, for_validate=False):
+        # Consolidated invoices come from submitted POS Invoices; never reset payments/items from POS Profile
+        if self.flags.get("is_consolidated"):
+            return
+        if is_consolidated(self):
+            return
+        return super().set_pos_fields(for_validate)
 
     def validate(self):
         if self.is_return:
@@ -2224,3 +2251,6 @@ def enforce_pos_invoice_tax(doc, method=None):
         payments[0].base_amount = total * flt(doc.conversion_rate or 1)
         doc.paid_amount = total
         doc.base_paid_amount = payments[0].base_amount
+
+def is_consolidated(doc):
+    return bool(doc.flags.get("is_consolidated") or cint(doc.get("is_consolidated")))

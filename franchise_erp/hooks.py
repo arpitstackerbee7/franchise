@@ -167,7 +167,6 @@ doc_events = {
 },
 
     "Stock Reconciliation": {
-    # "autoname": "franchise_erp.utils.fy_naming.company_fy_autoname",
     "validate": [
         "franchise_erp.custom.back_date_validation.validate_back_date",
     ]
@@ -283,7 +282,7 @@ doc_events = {
     ]
 },
 "Subcontracting Receipt": {
-    # "autoname": "franchise_erp.utils.fy_naming.company_fy_autoname",
+    
 
     "validate": [
         "franchise_erp.custom.back_date_validation.validate_back_date",
@@ -313,6 +312,7 @@ doc_events = {
         "franchise_erp.custom.employee_checkin.process_late_entry",
         "franchise_erp.custom.attendance.update_last_sync",
         "franchise_erp.custom.leave_application.update_attendance_on_checkin",
+        "franchise_erp.api.on_checkin",
     ],
     "validate": "franchise_erp.overrides.employee_checkin.fix_shift_for_paired_checkin",
     },
@@ -367,6 +367,7 @@ doc_events = {
     "POS Invoice": {
         "autoname": "franchise_erp.utils.fy_naming.company_fy_autoname",
         "before_validate": "franchise_erp.custom.sales_invoice.enforce_pos_invoice_tax",
+        "on_submit": "franchise_erp.pos_stock.consolidate_on_submit",
     },
 
 }
@@ -428,6 +429,7 @@ override_doctype_class = {
     # "HD Team": "franchise_erp.overrides.hd_team.CustomHDTeam",
     "Payment Reconciliation": "franchise_erp.overrides.payment_reconciliation.CustomPaymentReconciliation",
     "Serial and Batch Bundle": "franchise_erp.overrides.serial_and_batch_bundle.CustomSerialandBatchBundle",
+    "POS Closing Entry": "franchise_erp.overrides.pos_closing_entry.CustomPOSClosingEntry",
 
 }
 
@@ -735,7 +737,8 @@ has_permission = {
 # ----------------
 # before_request = ["franchise_erp.utils.before_request"]
 # after_request = ["franchise_erp.utils.after_request"]
-
+before_request = ["franchise_erp.overrides.pos_closing_entry.apply_patch"]
+before_job = ["franchise_erp.overrides.pos_closing_entry.apply_patch"]
 # Job Events
 # ----------
 # before_job = ["franchise_erp.utils.before_job"]

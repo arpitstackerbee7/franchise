@@ -253,99 +253,136 @@ class CustomLeaveApplication(LeaveApplication):
 
     
 
-# -----------------------------------------------------------------------------
-# LIST / REPORT VIEW PERMISSIONS
-# -----------------------------------------------------------------------------
+
+
+# def get_permission_query_conditions(user):
+#     """
+#     Controls which Leave Applications appear in List View / Report View.
+
+#     Rules:
+
+#     HR Manager / HR Head / System Manager:
+#         Can see all Leave Applications.
+
+#     Normal users:
+#         Can see:
+#         - their own Leave Applications
+#         - Leave Applications where they are the designated Leave Approver
+
+#         But they cannot see backdated Leave Applications.
+#     """
+
+#     if not user:
+#         user = frappe.session.user
+
+#     if user == "Administrator":
+#         return ""
+
+#     user_roles = set(frappe.get_roles(user))
+
+#     # HR roles can see all Leave Applications
+#     if BACKDATE_PRIVILEGED_ROLES & user_roles:
+#         return ""
+
+#     user_escaped = frappe.db.escape(user)
+
+#     return f"""
+#         (
+#             (
+#                 `tabLeave Application`.owner = {user_escaped}
+#                 OR
+#                 `tabLeave Application`.leave_approver = {user_escaped}
+#             )
+#             AND
+#             `tabLeave Application`.from_date >= CURRENT_DATE
+#         )
+#     """
+
+
+# def has_permission(doc, ptype=None, user=None, debug=False):
+#     """
+#     Controls direct document access.
+
+#     HR Manager / HR Head / System Manager:
+#         Full access.
+
+#     Normal leave:
+#         Employee who created it OR designated Leave Approver.
+
+#     Backdated leave:
+#         Normal users cannot access it.
+#     """
+
+#     if not user:
+#         user = frappe.session.user
+
+#     if user == "Administrator":
+#         return True
+
+#     user_roles = set(frappe.get_roles(user))
+
+#     # HR roles can access all Leave Applications
+#     if BACKDATE_PRIVILEGED_ROLES & user_roles:
+#         return True
+
+#     # For new documents, creation is handled by
+#     # validate_leave_creation_permission().
+#     if not doc.name:
+#         return True
+
+#     # Normal users cannot access backdated Leave Applications
+#     if doc.from_date and getdate(doc.from_date) < getdate(nowdate()):
+#         return False
+
+#     # Employee can see their own Leave Application
+#     if doc.owner == user:
+#         return True
+
+#     # Designated Leave Approver can see the Leave Application
+#     if doc.leave_approver == user:
+#         return True
+
+#     return False
 
 def get_permission_query_conditions(user):
-    """
-    Controls which Leave Applications appear in List View / Report View.
-
-    Rules:
-
-    HR Manager / HR Head / System Manager:
-        Can see all Leave Applications.
-
-    Normal users:
-        Can see:
-        - their own Leave Applications
-        - Leave Applications where they are the designated Leave Approver
-
-        But they cannot see backdated Leave Applications.
-    """
-
     if not user:
         user = frappe.session.user
 
     if user == "Administrator":
         return ""
 
-    user_roles = set(frappe.get_roles(user))
-
-    # HR roles can see all Leave Applications
-    if BACKDATE_PRIVILEGED_ROLES & user_roles:
+    if BACKDATE_PRIVILEGED_ROLES & set(frappe.get_roles(user)):
         return ""
 
-    user_escaped = frappe.db.escape(user)
+    u = frappe.db.escape(user)
 
     return f"""
         (
-            (
-                `tabLeave Application`.owner = {user_escaped}
-                OR
-                `tabLeave Application`.leave_approver = {user_escaped}
+            `tabLeave Application`.owner = {u}
+            OR `tabLeave Application`.leave_approver = {u}
+            OR `tabLeave Application`.employee IN (
+                SELECT name FROM `tabEmployee` WHERE user_id = {u}
             )
-            AND
-            `tabLeave Application`.from_date >= CURRENT_DATE
         )
     """
-
-
-# -----------------------------------------------------------------------------
-# DIRECT DOCUMENT PERMISSION
-# -----------------------------------------------------------------------------
-
 def has_permission(doc, ptype=None, user=None, debug=False):
-    """
-    Controls direct document access.
-
-    HR Manager / HR Head / System Manager:
-        Full access.
-
-    Normal leave:
-        Employee who created it OR designated Leave Approver.
-
-    Backdated leave:
-        Normal users cannot access it.
-    """
-
     if not user:
         user = frappe.session.user
 
     if user == "Administrator":
         return True
 
-    user_roles = set(frappe.get_roles(user))
-
-    # HR roles can access all Leave Applications
-    if BACKDATE_PRIVILEGED_ROLES & user_roles:
+    if BACKDATE_PRIVILEGED_ROLES & set(frappe.get_roles(user)):
         return True
 
-    # For new documents, creation is handled by
-    # validate_leave_creation_permission().
+    
     if not doc.name:
         return True
 
-    # Normal users cannot access backdated Leave Applications
-    if doc.from_date and getdate(doc.from_date) < getdate(nowdate()):
-        return False
-
-    # Employee can see their own Leave Application
-    if doc.owner == user:
+    if doc.owner == user or doc.leave_approver == user:
         return True
 
-    # Designated Leave Approver can see the Leave Application
-    if doc.leave_approver == user:
+    if doc.employee and frappe.db.get_value("Employee", doc.employee, "user_id") == user:
         return True
 
     return False
