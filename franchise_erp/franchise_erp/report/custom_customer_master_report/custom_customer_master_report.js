@@ -1,4 +1,4 @@
-frappe.query_reports["Custom Customer Report"] = {
+frappe.query_reports["Custom Customer Master Report"] = {
 	filters: [
 		{
 			fieldname: "status",

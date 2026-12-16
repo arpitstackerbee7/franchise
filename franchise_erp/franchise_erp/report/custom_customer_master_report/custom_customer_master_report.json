@@ -44,11 +44,11 @@
  "modified": "2026-11-23 15:04:38.604416",
  "modified_by": "Administrator",
  "module": "Franchise Erp",
- "name": "Custom Customer Report",
+ "name": "Custom Customer Master Report",
  "owner": "Administrator",
  "prepared_report": 0,
  "ref_doctype": "Customer",
- "report_name": "Custom Customer Report",
+ "report_name": "Custom Customer Master Report",
  "report_type": "Script Report",
  "roles": [
   {

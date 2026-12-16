@@ -13,11 +13,11 @@
  "modified": "2026-11-23 15:16:25.131602",
  "modified_by": "Administrator",
  "module": "Franchise Erp",
- "name": "Custom Supplier Report",
+ "name": "Custom Supplier Master Report",
  "owner": "Administrator",
  "prepared_report": 0,
  "ref_doctype": "Supplier",
- "report_name": "Custom Supplier Report",
+ "report_name": "Custom Supplier Master Report",
  "report_type": "Script Report",
  "roles": [
   {

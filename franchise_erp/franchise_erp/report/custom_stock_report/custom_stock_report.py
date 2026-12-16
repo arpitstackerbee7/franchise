@@ -580,7 +580,7 @@ class StockBalanceReport:
 				AND se.is_opening = 'Yes'
 			WHERE sle.item_code IN %(items)s
 				AND sle.is_cancelled = 0
-				AND sle.actual_qty > 0
+				AND (sle.actual_qty > 0 OR (sle.voucher_type = 'Stock Reconciliation' AND sle.qty_after_transaction > 0))
 				AND sle.posting_date <= %(to_date)s
 				AND (sr.name IS NOT NULL OR se.name IS NOT NULL)
 			""",
@@ -749,49 +749,217 @@ class StockBalanceReport:
 				):
 					item_map[d.item_code] = info
 
-		# ---------- last stock in date from Stock Ledger ----------
+		# # ---------- last stock in date from Stock Ledger ----------
+		# sle_data = frappe.db.sql(
+		# 	"""
+		# 	SELECT item_code, warehouse, MAX(posting_date) AS last_in
+		# 	FROM `tabStock Ledger Entry`
+		# 	WHERE item_code IN %(items)s
+		# 		AND actual_qty > 0
+		# 		AND is_cancelled = 0
+		# 		AND posting_date <= %(to_date)s
+		# 	GROUP BY item_code, warehouse
+		# 	""",
+		# 	params,
+		# 	as_dict=True,
+		# )
+		# last_in_map = {(d.item_code, d.warehouse): d.last_in for d in sle_data}
+
+		# # ---------- set on rows ----------
+		# for row in rows:
+		# 	key = (row.item_code, row.warehouse)
+
+		# 	party_name = None
+		# 	supplier_date = None
+		# 	info = {}
+
+		# 	if key in opening_wh_set:
+		# 		# 1. Opening stock
+		# 		party_name = OPENING_SUPPLIER
+		# 	else:
+		# 		# 2 & 3. Purchase based supplier (warehouse level, then item level)
+		# 		info = wh_map.get(key) or {}
+		# 		fallback = item_map.get(row.item_code) or {}
+		# 		party_name = info.get("supplier") or fallback.get("supplier")
+		# 		supplier_date = info.get("date") or fallback.get("date")
+
+		# 	# 4. Stock Entry / Sales Return / Delivery Note return / no purchase record
+		# 	if not party_name:
+		# 		party_name = OPENING_SUPPLIER
+
+		# 	row.party_name = party_name
+		# 	row.last_stock_in_date = last_in_map.get(key) or supplier_date
+		# 	row.entry_no = info.get("entry_no")
+		# 	row.entry_doctype = info.get("entry_doctype")
+		# 	row.bill_no = info.get("bill_no")
+
+		# self.set_party_city()
+				# ---------- last stock IN voucher from Stock Ledger ----------
 		sle_data = frappe.db.sql(
 			"""
-			SELECT item_code, warehouse, MAX(posting_date) AS last_in
-			FROM `tabStock Ledger Entry`
-			WHERE item_code IN %(items)s
-				AND actual_qty > 0
-				AND is_cancelled = 0
-				AND posting_date <= %(to_date)s
-			GROUP BY item_code, warehouse
+			SELECT item_code, warehouse, posting_date AS last_in, voucher_type, voucher_no
+			FROM (
+				SELECT item_code, warehouse, posting_date, voucher_type, voucher_no,
+					ROW_NUMBER() OVER (
+						PARTITION BY item_code, warehouse
+						ORDER BY posting_datetime DESC, creation DESC
+					) AS rn
+				FROM `tabStock Ledger Entry`
+				WHERE item_code IN %(items)s
+					AND (actual_qty > 0 OR (voucher_type = 'Stock Reconciliation' AND qty_after_transaction > 0))
+					AND is_cancelled = 0
+					AND posting_date <= %(to_date)s
+			) t
+			WHERE rn = 1
 			""",
 			params,
 			as_dict=True,
 		)
-		last_in_map = {(d.item_code, d.warehouse): d.last_in for d in sle_data}
+		last_in_map = {(d.item_code, d.warehouse): d for d in sle_data}
+
+		# ---------- supplier / bill no of those last IN vouchers ----------
+		pr_names = list({d.voucher_no for d in sle_data if d.voucher_type == "Purchase Receipt"})
+		pi_names = list({d.voucher_no for d in sle_data if d.voucher_type == "Purchase Invoice"})
+		scr_names = list({d.voucher_no for d in sle_data if d.voucher_type == "Subcontracting Receipt"})
+
+		voucher_info = {}  # (voucher_type, voucher_no) -> {"supplier":..., "bill_no":...}
+
+		if pr_names:
+			for d in frappe.get_all(
+				"Purchase Receipt",
+				filters={"name": ["in", pr_names]},
+				fields=["name", "supplier", "supplier_delivery_note"],
+			):
+				voucher_info[("Purchase Receipt", d.name)] = {
+					"supplier": d.supplier,
+					"bill_no": d.supplier_delivery_note or None,
+				}
+
+			pr_bills = frappe.db.sql(
+				"""
+				SELECT pii.purchase_receipt AS pr_name, MAX(pi.bill_no) AS bill_no
+				FROM `tabPurchase Invoice Item` pii
+				INNER JOIN `tabPurchase Invoice` pi ON pi.name = pii.parent
+				WHERE pii.purchase_receipt IN %(names)s
+					AND pii.docstatus = 1 AND pi.docstatus = 1
+					AND IFNULL(pi.bill_no, '') != ''
+				GROUP BY pii.purchase_receipt
+				""",
+				{"names": pr_names},
+				as_dict=True,
+			)
+			for d in pr_bills:
+				voucher_info[("Purchase Receipt", d.pr_name)]["bill_no"] = d.bill_no
+
+		if pi_names:
+			for d in frappe.get_all(
+				"Purchase Invoice",
+				filters={"name": ["in", pi_names]},
+				fields=["name", "supplier", "bill_no"],
+			):
+				voucher_info[("Purchase Invoice", d.name)] = {
+					"supplier": d.supplier,
+					"bill_no": d.bill_no or None,
+				}
+
+		if scr_names:
+			for d in frappe.get_all(
+				"Subcontracting Receipt",
+				filters={"name": ["in", scr_names]},
+				fields=["name", "supplier", "supplier_delivery_note"],
+			):
+				voucher_info[("Subcontracting Receipt", d.name)] = {
+					"supplier": d.supplier,
+					"bill_no": d.supplier_delivery_note or None,
+				}
+
+		# # ---------- set on rows ----------
+		# for row in rows:
+		# 	key = (row.item_code, row.warehouse)
+		# 	last_in = last_in_map.get(key) or {}
+		# 	v_info = voucher_info.get((last_in.get("voucher_type"), last_in.get("voucher_no"))) or {}
+
+		# 	party_name = None
+		# 	supplier_date = None
+		# 	info = {}
+
+		# 	if v_info.get("supplier"):
+		# 		# Last stock IN is a purchase document -> use its supplier
+		# 		party_name = v_info["supplier"]
+		# 	elif key in opening_wh_set:
+		# 		# Opening stock
+		# 		party_name = OPENING_SUPPLIER
+		# 	else:
+		# 		# Latest purchase based supplier (warehouse level, then item level)
+		# 		info = wh_map.get(key) or {}
+		# 		fallback = item_map.get(row.item_code) or {}
+		# 		party_name = info.get("supplier") or fallback.get("supplier")
+		# 		supplier_date = info.get("date") or fallback.get("date")
+
+		# 	if not party_name:
+		# 		party_name = OPENING_SUPPLIER
+
+		# 	row.party_name = party_name
+		# 	row.last_stock_in_date = last_in.get("last_in") or supplier_date
+
+		# 	# Stock Receipt Entry No. = last stock IN voucher (always matches the date)
+		# 	if last_in.get("voucher_no"):
+		# 		row.entry_no = last_in.get("voucher_no")
+		# 		row.entry_doctype = last_in.get("voucher_type")
+		# 		row.bill_no = v_info.get("bill_no")
+		# 	else:
+		# 		row.entry_no = info.get("entry_no")
+		# 		row.entry_doctype = info.get("entry_doctype")
+		# 		row.bill_no = info.get("bill_no")
+		# self.set_party_city()
 
 		# ---------- set on rows ----------
 		for row in rows:
 			key = (row.item_code, row.warehouse)
+			last_in = last_in_map.get(key) or {}
+			v_info = voucher_info.get((last_in.get("voucher_type"), last_in.get("voucher_no"))) or {}
 
 			party_name = None
 			supplier_date = None
+			bill_no = None
 			info = {}
+			fallback = {}
 
-			if key in opening_wh_set:
-				# 1. Opening stock
+			if v_info.get("supplier"):
+				# Last stock IN is a purchase document -> use its supplier and bill no
+				party_name = v_info["supplier"]
+				bill_no = v_info.get("bill_no")
+			elif key in opening_wh_set:
+				# Opening stock
 				party_name = OPENING_SUPPLIER
 			else:
-				# 2 & 3. Purchase based supplier (warehouse level, then item level)
+				# Latest purchase based supplier (warehouse level, then item level)
 				info = wh_map.get(key) or {}
 				fallback = item_map.get(row.item_code) or {}
 				party_name = info.get("supplier") or fallback.get("supplier")
 				supplier_date = info.get("date") or fallback.get("date")
 
-			# 4. Stock Entry / Sales Return / Delivery Note return / no purchase record
+				# Bill no of the same purchase the supplier came from
+				if info.get("supplier"):
+					bill_no = info.get("bill_no")
+				else:
+					bill_no = fallback.get("bill_no")
+
 			if not party_name:
 				party_name = OPENING_SUPPLIER
 
 			row.party_name = party_name
-			row.last_stock_in_date = last_in_map.get(key) or supplier_date
-			row.entry_no = info.get("entry_no")
-			row.entry_doctype = info.get("entry_doctype")
-			row.bill_no = info.get("bill_no")
+			row.last_stock_in_date = last_in.get("last_in") or supplier_date
+
+			# Stock Receipt Entry No. = last stock IN voucher (always matches the date)
+			if last_in.get("voucher_no"):
+				row.entry_no = last_in.get("voucher_no")
+				row.entry_doctype = last_in.get("voucher_type")
+			else:
+				row.entry_no = info.get("entry_no")
+				row.entry_doctype = info.get("entry_doctype")
+
+			row.bill_no = bill_no
 
 		self.set_party_city()
 

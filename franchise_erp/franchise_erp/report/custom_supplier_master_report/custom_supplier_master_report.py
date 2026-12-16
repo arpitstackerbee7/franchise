@@ -16,6 +16,7 @@ def get_columns():
 		{"fieldname": "supplier_name", "label": _("Supplier Name"), "fieldtype": "Data", "width": 200},
 		{"fieldname": "supplier_group", "label": _("Supplier Group"), "fieldtype": "Link", "options": "Supplier Group", "width": 150},
 		{"fieldname": "supplier_type", "label": _("Supplier Type"), "fieldtype": "Data", "width": 130},
+		{"fieldname": "primary_address", "label": _("Primary Address"), "fieldtype": "Data", "width": 300},
 		{"fieldname": "city", "label": _("City"), "fieldtype": "Data", "width": 150},
 		{"fieldname": "state", "label": _("State"), "fieldtype": "Data", "width": 130},
 		{"fieldname": "pincode", "label": _("Pincode"), "fieldtype": "Data", "width": 90},
@@ -63,6 +64,41 @@ def get_data(filters):
 
 	where_clause = "WHERE " + " AND ".join(conditions) if conditions else ""
 
+	# return frappe.db.sql(
+	# 	f"""
+	# 	SELECT
+	# 		s.name AS supplier,
+	# 		s.supplier_name,
+	# 		s.supplier_group,
+	# 		s.supplier_type,
+	# 		GROUP_CONCAT(DISTINCT addr.city SEPARATOR ', ') AS city,
+	# 		GROUP_CONCAT(DISTINCT addr.state SEPARATOR ', ') AS state,
+	# 		GROUP_CONCAT(DISTINCT addr.pincode SEPARATOR ', ') AS pincode,
+	# 		s.country,
+	# 		s.tax_id,
+	# 		s.default_currency,
+	# 		s.payment_terms,
+	# 		s.website,
+	# 		s.email_id,
+	# 		s.mobile_no,
+	# 		s.disabled,
+	# 		s.creation
+	# 	FROM `tabSupplier` s
+	# 	LEFT JOIN `tabDynamic Link` dl
+	# 		ON dl.link_doctype = 'Supplier'
+	# 		AND dl.link_name = s.name
+	# 		AND dl.parenttype = 'Address'
+	# 		AND dl.parentfield = 'links'
+	# 	LEFT JOIN `tabAddress` addr
+	# 		ON addr.name = dl.parent
+	# 		AND IFNULL(addr.disabled, 0) = 0
+	# 	{where_clause}
+	# 	GROUP BY s.name
+	# 	ORDER BY s.supplier_name ASC
+	# 	""",
+	# 	values,
+	# 	as_dict=True,
+	# )
 	return frappe.db.sql(
 		f"""
 		SELECT
@@ -70,6 +106,9 @@ def get_data(filters):
 			s.supplier_name,
 			s.supplier_group,
 			s.supplier_type,
+			COALESCE(
+				NULLIF(pa.address_line1, ''), ''
+			) AS primary_address,
 			GROUP_CONCAT(DISTINCT addr.city SEPARATOR ', ') AS city,
 			GROUP_CONCAT(DISTINCT addr.state SEPARATOR ', ') AS state,
 			GROUP_CONCAT(DISTINCT addr.pincode SEPARATOR ', ') AS pincode,
@@ -78,8 +117,20 @@ def get_data(filters):
 			s.default_currency,
 			s.payment_terms,
 			s.website,
-			s.email_id,
-			s.mobile_no,
+			COALESCE(
+				NULLIF(s.email_id, ''),
+				NULLIF(pc.email_id, ''),
+				(SELECT ce.email_id FROM `tabContact Email` ce
+					WHERE ce.parent = dlc.parent
+					ORDER BY ce.is_primary DESC, ce.idx ASC LIMIT 1)
+			) AS email_id,
+			COALESCE(
+				NULLIF(s.mobile_no, ''),
+				NULLIF(pc.mobile_no, ''),
+				(SELECT cp.phone FROM `tabContact Phone` cp
+					WHERE cp.parent = dlc.parent
+					ORDER BY cp.is_primary_mobile_no DESC, cp.idx ASC LIMIT 1)
+			) AS mobile_no,
 			s.disabled,
 			s.creation
 		FROM `tabSupplier` s
@@ -91,6 +142,15 @@ def get_data(filters):
 		LEFT JOIN `tabAddress` addr
 			ON addr.name = dl.parent
 			AND IFNULL(addr.disabled, 0) = 0
+		LEFT JOIN `tabAddress` pa
+			ON pa.name = s.supplier_primary_address
+		LEFT JOIN `tabContact` pc
+			ON pc.name = s.supplier_primary_contact
+		LEFT JOIN `tabDynamic Link` dlc
+			ON dlc.link_doctype = 'Supplier'
+			AND dlc.link_name = s.name
+			AND dlc.parenttype = 'Contact'
+			AND dlc.parentfield = 'links'
 		{where_clause}
 		GROUP BY s.name
 		ORDER BY s.supplier_name ASC
