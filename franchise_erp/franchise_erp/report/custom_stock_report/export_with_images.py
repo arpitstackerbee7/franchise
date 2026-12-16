@@ -15,11 +15,8 @@ def export_custom_stock_report_with_images(filters=None, report_data=None):
     if isinstance(filters, str):
         filters = frappe.parse_json(filters)
 
-    columns, fresh_data, _message = execute(filters)
-    if report_data:
-        data = frappe.parse_json(report_data) if isinstance(report_data, str) else report_data
-    else:
-        data = fresh_data
+    columns, data, _message = execute(filters)
+    fresh_data = data
     # -----------------------------
     # Add Total Row
     # -----------------------------
@@ -28,6 +25,16 @@ def export_custom_stock_report_with_images(filters=None, report_data=None):
     row for row in data
     if not (isinstance(row, dict) and row.get(first_field) == "Total")
 ] 
+    fresh_map = {}
+    for r in fresh_data or []:
+        if isinstance(r, dict):
+            fresh_map.setdefault((r.get("item_code"), r.get("warehouse")), r)
+
+    for row in data:
+        fresh_row = fresh_map.get((row.get("item_code"), row.get("warehouse")))
+        if fresh_row:
+            row["serial_no"] = fresh_row.get("serial_no")
+            row["bill_no"] = fresh_row.get("bill_no")
     # -----------------------------
     # Add Total Row
     # -----------------------------

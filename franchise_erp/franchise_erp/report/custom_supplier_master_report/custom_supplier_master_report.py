@@ -64,41 +64,6 @@ def get_data(filters):
 
 	where_clause = "WHERE " + " AND ".join(conditions) if conditions else ""
 
-	# return frappe.db.sql(
-	# 	f"""
-	# 	SELECT
-	# 		s.name AS supplier,
-	# 		s.supplier_name,
-	# 		s.supplier_group,
-	# 		s.supplier_type,
-	# 		GROUP_CONCAT(DISTINCT addr.city SEPARATOR ', ') AS city,
-	# 		GROUP_CONCAT(DISTINCT addr.state SEPARATOR ', ') AS state,
-	# 		GROUP_CONCAT(DISTINCT addr.pincode SEPARATOR ', ') AS pincode,
-	# 		s.country,
-	# 		s.tax_id,
-	# 		s.default_currency,
-	# 		s.payment_terms,
-	# 		s.website,
-	# 		s.email_id,
-	# 		s.mobile_no,
-	# 		s.disabled,
-	# 		s.creation
-	# 	FROM `tabSupplier` s
-	# 	LEFT JOIN `tabDynamic Link` dl
-	# 		ON dl.link_doctype = 'Supplier'
-	# 		AND dl.link_name = s.name
-	# 		AND dl.parenttype = 'Address'
-	# 		AND dl.parentfield = 'links'
-	# 	LEFT JOIN `tabAddress` addr
-	# 		ON addr.name = dl.parent
-	# 		AND IFNULL(addr.disabled, 0) = 0
-	# 	{where_clause}
-	# 	GROUP BY s.name
-	# 	ORDER BY s.supplier_name ASC
-	# 	""",
-	# 	values,
-	# 	as_dict=True,
-	# )
 	return frappe.db.sql(
 		f"""
 		SELECT
@@ -122,14 +87,36 @@ def get_data(filters):
 				NULLIF(pc.email_id, ''),
 				(SELECT ce.email_id FROM `tabContact Email` ce
 					WHERE ce.parent = dlc.parent
-					ORDER BY ce.is_primary DESC, ce.idx ASC LIMIT 1)
+					ORDER BY ce.is_primary DESC, ce.idx ASC LIMIT 1),
+				NULLIF(pa.email_id, ''),
+				(SELECT a2.email_id FROM `tabAddress` a2
+					INNER JOIN `tabDynamic Link` dl2
+						ON dl2.parent = a2.name
+						AND dl2.parenttype = 'Address'
+						AND dl2.parentfield = 'links'
+					WHERE dl2.link_doctype = 'Supplier'
+						AND dl2.link_name = s.name
+						AND IFNULL(a2.disabled, 0) = 0
+						AND IFNULL(a2.email_id, '') != ''
+					ORDER BY a2.is_primary_address DESC, a2.modified DESC LIMIT 1)
 			) AS email_id,
 			COALESCE(
 				NULLIF(s.mobile_no, ''),
 				NULLIF(pc.mobile_no, ''),
 				(SELECT cp.phone FROM `tabContact Phone` cp
 					WHERE cp.parent = dlc.parent
-					ORDER BY cp.is_primary_mobile_no DESC, cp.idx ASC LIMIT 1)
+					ORDER BY cp.is_primary_mobile_no DESC, cp.idx ASC LIMIT 1),
+				NULLIF(pa.phone, ''),
+				(SELECT a3.phone FROM `tabAddress` a3
+					INNER JOIN `tabDynamic Link` dl3
+						ON dl3.parent = a3.name
+						AND dl3.parenttype = 'Address'
+						AND dl3.parentfield = 'links'
+					WHERE dl3.link_doctype = 'Supplier'
+						AND dl3.link_name = s.name
+						AND IFNULL(a3.disabled, 0) = 0
+						AND IFNULL(a3.phone, '') != ''
+					ORDER BY a3.is_primary_address DESC, a3.modified DESC LIMIT 1)
 			) AS mobile_no,
 			s.disabled,
 			s.creation
