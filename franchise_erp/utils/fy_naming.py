@@ -39,13 +39,13 @@ DOCTYPE_PREFIX = {
     "POS Invoice": "POS",
 }
 
-JOURNAL_ENTRY_PREFIX = {
-    "Credit Note":  "ACC/CD",
-    "Debit Note":   "ACC/DN",
-    "Contra Entry": "ACC/CT",
-    "Bank Entry":   "ACC/BE",
-    "Cash Entry":   "ACC/CE",
-}
+# JOURNAL_ENTRY_PREFIX = {
+#     "Credit Note":  "ACC/CD",
+#     "Debit Note":   "ACC/DN",
+#     "Contra Entry": "ACC/CT",
+#     "Bank Entry":   "ACC/BE",
+#     "Cash Entry":   "ACC/CE",
+# }
 
 
 
@@ -160,8 +160,8 @@ def company_fy_autoname(doc, method=None):
 
     prefix = DOCTYPE_PREFIX.get(doc.doctype)
 
-    if doc.doctype == "Journal Entry":
-        prefix = JOURNAL_ENTRY_PREFIX.get(doc.voucher_type, prefix)
+    # if doc.doctype == "Journal Entry":
+    #     prefix = JOURNAL_ENTRY_PREFIX.get(doc.voucher_type, prefix)
 
 
     if doc.doctype == "POS Invoice" and doc.pos_profile:
