@@ -282,6 +282,7 @@ doc_events = {
     ]
 },
 "Subcontracting Receipt": {
+    "autoname": "franchise_erp.utils.fy_naming.company_fy_autoname",
     
 
     "validate": [
