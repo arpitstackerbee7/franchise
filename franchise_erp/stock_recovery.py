@@ -58,33 +58,12 @@ def recover_return_stock(sales_invoice):
     seen_serials = set()
 
     # ---------------------------------------------------------
-    # Existing inward stock entries for this return invoice.
+    # Existing inward stock entries for this return invoice
+    # or linked Bulk Sales Return Delivery Note Returns.
     # ---------------------------------------------------------
 
-    existing_recovered = frappe.db.sql(
-        """
-        SELECT DISTINCT sbe.serial_no
-        FROM `tabStock Ledger Entry` sle
-        INNER JOIN `tabSerial and Batch Bundle` sbb
-            ON sbb.name = sle.serial_and_batch_bundle
-        INNER JOIN `tabSerial and Batch Entry` sbe
-            ON sbe.parent = sbb.name
-        WHERE sle.voucher_type = 'Sales Invoice'
-            AND sle.voucher_no = %s
-            AND sle.actual_qty > 0
-            AND sle.is_cancelled = 0
-            AND sbb.docstatus = 1
-            AND sbb.is_cancelled = 0
-            AND sbb.type_of_transaction = 'Inward'
-            AND sbe.docstatus = 1
-            AND sbe.is_outward = 0
-            AND sbe.serial_no IS NOT NULL
-        """,
-        doc.name,
-        pluck=True,
-    )
-
-    existing_recovered = set(existing_recovered)
+    existing_recovered, existing_dn_recovered = _get_existing_recovered_serials(doc)
+    return_posting_datetime = f"{doc.posting_date} {doc.posting_time or '00:00:00'}"
 
     # ---------------------------------------------------------
     # PHASE 1: Validate all rows before creating stock entries.
@@ -204,6 +183,12 @@ def recover_return_stock(sales_invoice):
                 )
                 continue
 
+            if serial in existing_dn_recovered:
+                skipped.append(
+                    f"{serial}: Stock already returned via linked Delivery Note Return."
+                )
+                continue
+
             sn = frappe.db.get_value(
                 "Serial No",
                 serial,
@@ -236,10 +221,31 @@ def recover_return_stock(sales_invoice):
                 )
                 continue
 
+            post_outward = _get_post_return_outward(
+                serial=serial,
+                company=doc.company,
+                return_posting_datetime=return_posting_datetime,
+                exclude_voucher_no=doc.name,
+            )
+
             if sn.status == "Active" and sn.warehouse != warehouse:
+                if post_outward:
+                    skipped.append(
+                        f"{serial}: Already transferred/moved out to "
+                        f"{sn.warehouse} after return ({post_outward.voucher_no})."
+                    )
+                    continue
+
                 errors.append(
                     f"{serial}: Already Active in another warehouse "
                     f"({sn.warehouse})."
+                )
+                continue
+
+            if sn.status == "Delivered" and not sn.warehouse and post_outward:
+                skipped.append(
+                    f"{serial}: Already delivered after return date "
+                    f"({post_outward.voucher_type}: {post_outward.voucher_no})."
                 )
                 continue
 
@@ -463,3 +469,100 @@ def recover_return_stock(sales_invoice):
         "recovered_count": len(recovered),
         "skipped_count": len(skipped),
     }
+
+
+def _get_existing_recovered_serials(doc):
+    """Return sets of serials already inwarded on this SI or linked DN returns."""
+
+    base_query = """
+        SELECT DISTINCT sbe.serial_no
+        FROM `tabStock Ledger Entry` sle
+        INNER JOIN `tabSerial and Batch Bundle` sbb
+            ON sbb.name = sle.serial_and_batch_bundle
+        INNER JOIN `tabSerial and Batch Entry` sbe
+            ON sbe.parent = sbb.name
+        {join_clause}
+        WHERE {where_clause}
+            AND sle.actual_qty > 0
+            AND sle.is_cancelled = 0
+            AND sbb.docstatus = 1
+            AND sbb.is_cancelled = 0
+            AND sbb.type_of_transaction = 'Inward'
+            AND sbe.docstatus = 1
+            AND sbe.is_outward = 0
+            AND sbe.serial_no IS NOT NULL
+    """
+
+    si_serials = set(
+        frappe.db.sql(
+            base_query.format(
+                join_clause="",
+                where_clause="sle.voucher_type = 'Sales Invoice' AND sle.voucher_no = %s",
+            ),
+            doc.name,
+            pluck=True,
+        )
+    )
+
+    dn_serials = set()
+    bulk_return = doc.get("custom_bulk_sales_return")
+
+    if bulk_return:
+        dn_serials = set(
+            frappe.db.sql(
+                base_query.format(
+                    join_clause="INNER JOIN `tabDelivery Note` dn ON dn.name = sle.voucher_no",
+                    where_clause=(
+                        "sle.voucher_type = 'Delivery Note' "
+                        "AND dn.custom_bulk_sales_return = %s "
+                        "AND dn.is_return = 1 "
+                        "AND dn.docstatus = 1"
+                    ),
+                ),
+                bulk_return,
+                pluck=True,
+            )
+        )
+
+    return si_serials, dn_serials
+
+
+def _get_post_return_outward(serial, company, return_posting_datetime, exclude_voucher_no):
+    """Return latest valid outward SLE after return posting time, if serial already moved out."""
+
+    rows = frappe.db.sql(
+        """
+        SELECT
+            sle.voucher_type,
+            sle.voucher_no,
+            sle.company,
+            sle.posting_date
+        FROM `tabStock Ledger Entry` sle
+        INNER JOIN `tabSerial and Batch Bundle` sbb
+            ON sbb.name = sle.serial_and_batch_bundle
+        INNER JOIN `tabSerial and Batch Entry` sbe
+            ON sbe.parent = sbb.name
+        WHERE sbe.serial_no = %s
+            AND sle.is_cancelled = 0
+            AND sle.actual_qty < 0
+            AND sbb.docstatus = 1
+            AND sbb.is_cancelled = 0
+            AND sbb.type_of_transaction = 'Outward'
+            AND sbe.docstatus = 1
+            AND sbe.is_outward = 1
+            AND sle.posting_datetime > %s
+            AND sle.voucher_no != %s
+            AND (
+                sle.company = %s
+                OR sle.voucher_type IN ('Delivery Note', 'Sales Invoice')
+            )
+        ORDER BY
+            sle.posting_datetime DESC,
+            sle.creation DESC
+        LIMIT 1
+        """,
+        (serial, return_posting_datetime, exclude_voucher_no, company),
+        as_dict=True,
+    )
+
+    return rows[0] if rows else None
