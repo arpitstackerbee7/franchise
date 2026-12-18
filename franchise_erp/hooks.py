@@ -738,8 +738,8 @@ has_permission = {
 # ----------------
 # before_request = ["franchise_erp.utils.before_request"]
 # after_request = ["franchise_erp.utils.after_request"]
-before_request = ["franchise_erp.overrides.pos_closing_entry.apply_patch"]
-before_job = ["franchise_erp.overrides.pos_closing_entry.apply_patch"]
+# before_request = ["franchise_erp.overrides.pos_closing_entry.apply_patch"]
+# before_job = ["franchise_erp.overrides.pos_closing_entry.apply_patch"]
 # Job Events
 # ----------
 # before_job = ["franchise_erp.utils.before_job"]
