@@ -351,3 +351,32 @@ function toggle_qty_editable(frm, cdt, cdn, is_batch) {
         is_batch ? 0 : 1
     );
 }
+
+frappe.ui.form.on("Subcontracting Receipt", {
+    onload(frm) { apply_total_tax_base(frm); },
+    refresh(frm) { apply_total_tax_base(frm); },
+});
+
+function apply_total_tax_base(frm) {
+    let tries = 0;
+    const timer = setInterval(() => {
+        tries++;
+        if (frm.taxes_controller) {
+            frm.taxes_controller.calculate_total_taxable_value = function () {
+                return flt(this.frm.doc.total);
+            };
+
+            if (frm.doc.docstatus === 0 && !frm.is_new()) {
+                const was_dirty = frm.is_dirty();
+                frm.taxes_controller.update_tax_amount();
+                if (!was_dirty) {
+                    setTimeout(() => frm.doc.__unsaved = 0, 300);
+                    setTimeout(() => frm.page.clear_indicator && frm.refresh_header(), 350);
+                }
+            }
+            clearInterval(timer);
+        } else if (tries > 20) {
+            clearInterval(timer);
+        }
+    }, 100);
+}

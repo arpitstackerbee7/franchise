@@ -84,6 +84,17 @@ def get_discount_upto_date(pi, config=None, supplier_settings=None):
     # Old fallback when supplier has neither buffer nor due days
     return pi.get(config["pi_buffer_due_date"]) or pi.due_date
 
+def get_date_source_invoice(pi):
+    """
+    For a Purchase Return, the discount window is decided by the ORIGINAL
+    invoice (return_against). If it is not linked, use the return itself.
+    """
+    if cint(pi.is_return) and pi.get("return_against"):
+        try:
+            return frappe.get_doc(pi.doctype, pi.return_against)
+        except frappe.DoesNotExistError:
+            pass
+    return pi
 
 def apply_early_payment_discount(doc, method):
     config = get_config()
@@ -96,6 +107,7 @@ def apply_early_payment_discount(doc, method):
     original_paid_amount = doc.paid_amount or 0
     original_base_paid_amount = doc.base_paid_amount or 0
 
+    # Net discount: invoices add (+), purchase returns subtract (-)
     total_discount = 0
 
     for ref in doc.references:
@@ -103,11 +115,13 @@ def apply_early_payment_discount(doc, method):
             continue
 
         # Partial payment: no discount unless this payment fully settles the invoice
-        shortfall = flt(ref.outstanding_amount) - flt(ref.allocated_amount)
+        shortfall = abs(flt(ref.outstanding_amount)) - abs(flt(ref.allocated_amount))
         if shortfall > flt(config["full_settlement_tolerance"]):
             continue
 
         pi = frappe.get_doc(ref.reference_doctype, ref.reference_name)
+        is_return = cint(pi.is_return)          # NEW
+        sign = -1 if is_return else 1           # NEW
         s = get_supplier_settings(pi.supplier, config)
 
         discount_percent = flt(s["supplier_discount_percent"])
@@ -115,7 +129,8 @@ def apply_early_payment_discount(doc, method):
             continue
 
         # Last eligible discount date (buffer days > invoice due date days)
-        discount_upto_date = get_discount_upto_date(pi, config, s)
+        date_pi = get_date_source_invoice(pi)
+        discount_upto_date = get_discount_upto_date(date_pi, config, s)
         if not discount_upto_date or getdate(doc.posting_date) > getdate(discount_upto_date):
             continue
 
@@ -123,7 +138,7 @@ def apply_early_payment_discount(doc, method):
         base_field = config["applied_on_map"].get(s["supplier_applied_on"])
         if not base_field:
             continue
-        invoice_base = flt(pi.get(base_field))
+        invoice_base = abs(flt(pi.get(base_field)))
 
         # Discount on the invoice base, only once per invoice
         max_discount = invoice_base * discount_percent / 100
@@ -133,7 +148,7 @@ def apply_early_payment_discount(doc, method):
             continue
 
         # Safety: discount can never exceed what is being paid against this invoice
-        discount = min(remaining, flt(ref.allocated_amount))
+        discount = min(remaining, abs(flt(ref.allocated_amount)))
         if discount <= 0:
             continue
 
@@ -141,19 +156,22 @@ def apply_early_payment_discount(doc, method):
         pi.db_set(config["pi_discount_applied"], already_used + discount, update_modified=False)
 
         # Create Discount Journal Entry (one per invoice)
-        create_discount_debit_note(pi, discount, pi.company, doc, config)
+        create_discount_debit_note(pi, discount, pi.company, doc, config, is_return=is_return)
+        ref.allocated_amount = flt(ref.allocated_amount) - sign * discount
 
-        total_discount += discount
+        total_discount += sign * discount
 
-    if total_discount <= 0:
+    if not total_discount:
         return
 
     # Set Payment Entry fields once, with the cumulative discount
-    doc.db_set(config["pe_invoice_total"], original_invoice_total, update_modified=False)
-    doc.db_set(config["pe_discount_amount"], total_discount, update_modified=False)
-    doc.db_set("total_allocated_amount", original_invoice_total - total_discount, update_modified=False)
-    doc.db_set("paid_amount", original_paid_amount - total_discount, update_modified=False)
-    doc.db_set("base_paid_amount", original_base_paid_amount - total_discount, update_modified=False)
+    doc.set(config["pe_invoice_total"], original_invoice_total)
+    doc.set(config["pe_discount_amount"], total_discount)
+    doc.total_allocated_amount = original_invoice_total - total_discount
+    doc.paid_amount = original_paid_amount - total_discount
+    doc.base_paid_amount = original_base_paid_amount - total_discount
+    doc.received_amount = doc.paid_amount
+    doc.base_received_amount = doc.base_paid_amount
 
 
 def set_invoice_total(doc, method=None):
@@ -161,8 +179,35 @@ def set_invoice_total(doc, method=None):
     if not doc.get(field):
         doc.set(field, doc.total_allocated_amount)
 
+def reverse_early_payment_discount(doc, method=None):
+    """On Payment Entry cancel: cancel its discount JEs and give back the used discount."""
+    config = get_config()
 
-def create_discount_debit_note(pi, discount_amount, company, payment_entry, config=None):
+    je_names = frappe.get_all(
+        "Journal Entry",
+        filters={config["je_payment_entry_field"]: doc.name, "docstatus": 1},
+        pluck="name",
+    )
+
+    for name in je_names:
+        je = frappe.get_doc("Journal Entry", name)
+
+        for row in je.accounts:
+            if row.reference_type == config["reference_doctype"] and row.reference_name:
+                amount = flt(row.debit_in_account_currency) or flt(row.credit_in_account_currency)
+                used = flt(frappe.db.get_value(
+                    row.reference_type, row.reference_name, config["pi_discount_applied"]
+                ))
+                frappe.db.set_value(
+                    row.reference_type, row.reference_name,
+                    config["pi_discount_applied"], max(used - amount, 0),
+                    update_modified=False,
+                )
+
+        je.cancel()
+
+
+def create_discount_debit_note(pi, discount_amount, company, payment_entry, config=None, is_return=0):
     config = config or get_config()
 
     template_name = frappe.db.get_value(
@@ -193,14 +238,18 @@ def create_discount_debit_note(pi, discount_amount, company, payment_entry, conf
         if row.account == pi.credit_to:
             supplier_line_found = True
             acc.update({
-                "debit_in_account_currency": discount_amount,
+                "debit_in_account_currency": 0 if is_return else discount_amount,
+                "credit_in_account_currency": discount_amount if is_return else 0,
                 "party_type": config["party_type"],
                 "party": pi.supplier,
                 "reference_type": pi.doctype,
                 "reference_name": pi.name,
             })
         else:
-            acc.update({"credit_in_account_currency": discount_amount})
+                acc.update({
+        "debit_in_account_currency": discount_amount if is_return else 0,
+        "credit_in_account_currency": 0 if is_return else discount_amount,
+    })
 
         je.append("accounts", acc)
 
