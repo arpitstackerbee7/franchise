@@ -204,7 +204,8 @@ doc_events = {
     },
     "Payment Entry":{
         "autoname": "franchise_erp.utils.fy_naming.company_fy_autoname",
-        "on_submit":"franchise_erp.custom.cash_discount.apply_early_payment_discount",
+        "before_submit":"franchise_erp.custom.cash_discount.apply_early_payment_discount",
+        "on_cancel": "franchise_erp.custom.cash_discount.reverse_early_payment_discount",
         "validate": [
             "franchise_erp.custom.back_date_validation.validate_back_date",
             "franchise_erp.custom.cash_discount.validate_duplicate_cheque_no",
@@ -283,12 +284,14 @@ doc_events = {
 },
 "Subcontracting Receipt": {
     "autoname": "franchise_erp.utils.fy_naming.company_fy_autoname",
+    "before_validate": "franchise_erp.custom.subcontracting_receipt.convert_tax_charge_types",
     
 
     "validate": [
         "franchise_erp.custom.back_date_validation.validate_back_date",
         "franchise_erp.custom.subcontracting_receipt.validate_gate_entry_qty_on_subcontracting",
         "franchise_erp.custom.job_work_po_validation.validate_scr_po_submitted",
+        "franchise_erp.custom.subcontracting_receipt.recalculate_tax_on_service_cost",
     ],
 
     "before_save": [

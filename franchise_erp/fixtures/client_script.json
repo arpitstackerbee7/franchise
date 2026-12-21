@@ -25,7 +25,7 @@
   "docstatus": 0,
   "doctype": "Client Script",
   "dt": "Subcontracting Receipt",
-  "enabled": 1,
+  "enabled": 0,
   "modified": "2026-07-29 15:45:00.777309",
   "module": "Franchise Erp",
   "name": "Subcontracting Receipt GST on Service Cost",
