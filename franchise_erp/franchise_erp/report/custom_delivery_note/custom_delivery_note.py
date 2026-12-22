@@ -286,6 +286,7 @@ import json
 import frappe
 from frappe import _
 from frappe.query_builder.terms import ValueWrapper
+from frappe.utils import flt
 
 # ============================================================
 # CONFIG
@@ -464,8 +465,19 @@ def get_data(filters):
 	data = query.orderby(dn.posting_date, order=frappe.qb.desc).run(as_dict=True)
 
 	
+	# seen_dn = set()
+	# for row in data:
+	# 	if row.name in seen_dn:
+	# 		row["gross_amount"] = 0
+	# 		row["net_amount"] = 0
+	# 	else:
+	# 		seen_dn.add(row.name)
 	seen_dn = set()
 	for row in data:
+		if row.is_return:
+			row["rate"] = -abs(flt(row.rate))
+
+		
 		if row.name in seen_dn:
 			row["gross_amount"] = 0
 			row["net_amount"] = 0
