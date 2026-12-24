@@ -357,26 +357,101 @@ frappe.ui.form.on("Subcontracting Receipt", {
     refresh(frm) { apply_total_tax_base(frm); },
 });
 
+function set_service_cost_tax(frm) {
+    if (frm.doc.docstatus !== 0) return;
+
+    let base = 0;
+    let items_total = 0;
+    (frm.doc.items || []).forEach(row => {
+        base += flt(row.service_cost_per_qty) * flt(row.qty);
+        items_total += flt(row.amount);
+    });
+    items_total = items_total || flt(frm.doc.total);
+
+    let total_taxes = 0;
+    let calc_total = base;
+    let display_total = base;
+
+    (frm.doc.taxes || []).forEach(tax => {
+        let rate = flt(tax.rate);
+
+        if (!rate) {
+            try {
+                const rates = Object.values(JSON.parse(tax.item_wise_tax_rates || "{}"))
+                    .map(r => flt(r))
+                    .filter(r => r);
+                if (rates.length) rate = rates[0];
+            } catch (e) {}
+        }
+
+        let amount = 0;
+        if (tax.charge_type === "On Previous Row Total") {
+            amount = calc_total * rate / 100;
+        } else {
+            amount = base * rate / 100;
+        }
+
+        tax.tax_amount = amount;
+        tax.base_tax_amount = amount;
+        calc_total += amount;
+        display_total += amount;
+        tax.base_total = display_total;
+        tax.total = display_total;
+        total_taxes += amount;
+    });
+
+    frm.doc.custom_total_service_cost = base;
+    frm.doc.total_taxes = total_taxes;
+    frm.doc.base_grand_total = base + total_taxes;
+
+    frm.refresh_field("taxes");
+    frm.refresh_field("custom_total_service_cost");
+    frm.refresh_field("total_taxes");
+    frm.refresh_field("base_grand_total");
+}
+
 function apply_total_tax_base(frm) {
     let tries = 0;
     const timer = setInterval(() => {
         tries++;
-        if (frm.taxes_controller) {
-            frm.taxes_controller.calculate_total_taxable_value = function () {
+        const tc = frm.taxes_controller;
+
+        if (tc) {
+            clearInterval(timer);
+
+            // Total column original rahe
+            tc.calculate_total_taxable_value = function () {
                 return flt(this.frm.doc.total);
             };
 
-            if (frm.doc.docstatus === 0 && !frm.is_new()) {
-                const was_dirty = frm.is_dirty();
-                frm.taxes_controller.update_tax_amount();
-                if (!was_dirty) {
-                    setTimeout(() => frm.doc.__unsaved = 0, 300);
-                    setTimeout(() => frm.page.clear_indicator && frm.refresh_header(), 350);
-                }
+            // Controller ke tax calculation ke turant baad service cost wala tax lagao
+            if (!tc.__service_cost_patched) {
+                const original_update = tc.update_tax_amount.bind(tc);
+                tc.update_tax_amount = function (...args) {
+                    const result = original_update(...args);
+                    set_service_cost_tax(this.frm);
+                    return result;
+                };
+                tc.__service_cost_patched = true;
             }
-            clearInterval(timer);
+
+            set_service_cost_tax(frm);
+            setTimeout(() => set_service_cost_tax(frm), 500);
+
         } else if (tries > 20) {
             clearInterval(timer);
         }
     }, 100);
 }
+
+frappe.ui.form.on("Subcontracting Receipt Item", {
+    qty(frm) {
+        setTimeout(() => set_service_cost_tax(frm), 300);
+    },
+    service_cost_per_qty(frm) {
+        setTimeout(() => set_service_cost_tax(frm), 300);
+    },
+    items_remove(frm) {
+        setTimeout(() => set_service_cost_tax(frm), 300);
+    },
+});

@@ -484,6 +484,72 @@ def get_purchase_order_taxes(subcontracting_order=None, purchase_order=None):
 #     doc.base_grand_total = total_service_cost + total_taxes
 
 
+# def recalculate_tax_on_service_cost(doc, method=None):
+
+#     if not doc.taxes:
+#         _repopulate_taxes_from_source(doc)
+
+#     total_service_cost = sum(
+#         flt(row.service_cost_per_qty) * flt(row.qty)
+#         for row in (doc.items or [])
+#     )
+
+    
+#     doc.custom_total_service_cost = total_service_cost
+
+    
+#     tax_base = sum(flt(row.amount) for row in (doc.items or [])) or flt(doc.total)
+
+#     if not doc.taxes:
+#         doc.total_taxes = 0
+#         doc.grand_total = tax_base            
+#         doc.base_grand_total = tax_base       
+#         return
+
+#     total_taxes = 0
+#     running_total = tax_base                  
+
+#     for tax in doc.taxes:
+#         tax_amount = 0
+#         effective_rate = flt(tax.rate)
+
+#         try:
+#             item_wise_rates = json.loads(tax.item_wise_tax_rates or "{}")
+#         except (TypeError, ValueError):
+#             item_wise_rates = {}
+
+#         if not effective_rate and item_wise_rates:
+#             rates = [flt(rate) for rate in item_wise_rates.values() if flt(rate)]
+#             if rates:
+#                 effective_rate = rates[0]
+
+#         if tax.charge_type == "On Net Total":
+#             tax_amount = tax_base * effective_rate / 100     
+
+#         elif tax.charge_type == "On Previous Row Total":
+#             tax_amount = running_total * effective_rate / 100
+
+#         tax.tax_amount = tax_amount
+
+#         if tax.meta.has_field("base_tax_amount"):
+#             tax.base_tax_amount = tax_amount
+
+#         total_taxes += tax_amount
+#         running_total += tax_amount
+
+#         tax.base_total = running_total
+
+#         if tax.meta.has_field("total"):
+#             tax.total = running_total
+
+#     doc.total_taxes = total_taxes
+
+#     if doc.meta.has_field("base_total_taxes"):
+#         doc.base_total_taxes = total_taxes
+
+#     doc.grand_total = tax_base + total_taxes              
+#     doc.base_grand_total = tax_base + total_taxes    
+
 def recalculate_tax_on_service_cost(doc, method=None):
 
     if not doc.taxes:
@@ -494,20 +560,18 @@ def recalculate_tax_on_service_cost(doc, method=None):
         for row in (doc.items or [])
     )
 
-    
     doc.custom_total_service_cost = total_service_cost
 
-    
-    tax_base = sum(flt(row.amount) for row in (doc.items or [])) or flt(doc.total)
+    # Tax, tax table ka Total column aur Grand Total, sab Total Service Cost se
+    tax_base = total_service_cost
 
     if not doc.taxes:
         doc.total_taxes = 0
-        doc.grand_total = tax_base            
-        doc.base_grand_total = tax_base       
+        doc.base_grand_total = tax_base
         return
 
     total_taxes = 0
-    running_total = tax_base                  
+    running_total = tax_base
 
     for tax in doc.taxes:
         tax_amount = 0
@@ -524,7 +588,7 @@ def recalculate_tax_on_service_cost(doc, method=None):
                 effective_rate = rates[0]
 
         if tax.charge_type == "On Net Total":
-            tax_amount = tax_base * effective_rate / 100     
+            tax_amount = tax_base * effective_rate / 100
 
         elif tax.charge_type == "On Previous Row Total":
             tax_amount = running_total * effective_rate / 100
@@ -547,8 +611,7 @@ def recalculate_tax_on_service_cost(doc, method=None):
     if doc.meta.has_field("base_total_taxes"):
         doc.base_total_taxes = total_taxes
 
-    doc.grand_total = tax_base + total_taxes              
-    doc.base_grand_total = tax_base + total_taxes       
+    doc.base_grand_total = tax_base + total_taxes 
 
 def _repopulate_taxes_from_source(doc):
     """Rebuild taxes + taxes_and_charges from the linked
