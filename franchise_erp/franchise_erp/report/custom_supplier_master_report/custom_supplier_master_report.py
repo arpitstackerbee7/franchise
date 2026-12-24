@@ -17,6 +17,7 @@ def get_columns():
 		{"fieldname": "supplier_group", "label": _("Supplier Group"), "fieldtype": "Link", "options": "Supplier Group", "width": 150},
 		{"fieldname": "supplier_type", "label": _("Supplier Type"), "fieldtype": "Data", "width": 130},
 		{"fieldname": "primary_address", "label": _("Primary Address"), "fieldtype": "Data", "width": 300},
+		{"fieldname": "billing_address", "label": _("Billing Address"), "fieldtype": "Data", "width": 300},
 		{"fieldname": "city", "label": _("City"), "fieldtype": "Data", "width": 150},
 		{"fieldname": "state", "label": _("State"), "fieldtype": "Data", "width": 130},
 		{"fieldname": "pincode", "label": _("Pincode"), "fieldtype": "Data", "width": 90},
@@ -31,6 +32,27 @@ def get_columns():
 		{"fieldname": "creation", "label": _("Created On"), "fieldtype": "Datetime", "width": 150},
 	]
 
+def full_address(alias):
+	fields = ("address_line1", "address_line2", "city", "state", "pincode", "country")
+	parts = ", ".join(f"NULLIF({alias}.{field}, '')" for field in fields)
+	return f"NULLIF(CONCAT_WS(', ', {parts}), '')"
+
+
+def linked_address(condition):
+	return f"""(
+		SELECT {full_address("a")}
+		FROM `tabAddress` a
+		INNER JOIN `tabDynamic Link` l
+			ON l.parent = a.name
+			AND l.parenttype = 'Address'
+			AND l.parentfield = 'links'
+		WHERE l.link_doctype = 'Supplier'
+			AND l.link_name = s.name
+			AND IFNULL(a.disabled, 0) = 0
+			AND {condition}
+		ORDER BY a.is_primary_address DESC, a.modified DESC
+		LIMIT 1
+	)"""
 
 def get_data(filters):
 	conditions = []
@@ -72,8 +94,14 @@ def get_data(filters):
 			s.supplier_group,
 			s.supplier_type,
 			COALESCE(
-				NULLIF(pa.address_line1, ''), ''
-			) AS primary_address,
+    {full_address("pa")},
+    {linked_address("a.is_primary_address = 1")},
+    ''
+) AS primary_address,
+COALESCE(
+    {linked_address("a.address_type = 'Billing'")},
+    ''
+) AS billing_address,
 			GROUP_CONCAT(DISTINCT addr.city SEPARATOR ', ') AS city,
 			GROUP_CONCAT(DISTINCT addr.state SEPARATOR ', ') AS state,
 			GROUP_CONCAT(DISTINCT addr.pincode SEPARATOR ', ') AS pincode,
