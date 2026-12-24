@@ -9,6 +9,11 @@ from erpnext.stock.doctype.serial_and_batch_bundle.serial_and_batch_bundle impor
 
 class CustomSerialandBatchBundle(SerialandBatchBundle):
 
+    def check_future_entries_exists(self, is_cancelled=False):
+        if self.get("custom_is_return_stock_recovery") and frappe.flags.get("in_serial_ledger_backfill"):
+            return
+        return super().check_future_entries_exists(is_cancelled=is_cancelled)
+
     def set_incoming_rate_for_inward_transaction(
         self, row=None, save=False, prev_sle=None
     ):

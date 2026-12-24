@@ -12,3 +12,4 @@ franchise_erp.patches.fill_serial_style
 franchise_erp.patches.v1_0.add_role_profile_permissions
 franchise_erp.patches.v1_0.add_module_profile_permissions
 franchise_erp.patches.remove_je_naming_series_options
+franchise_erp.patches.remove_van_custom_fields
