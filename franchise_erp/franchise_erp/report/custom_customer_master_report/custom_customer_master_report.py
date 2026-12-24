@@ -21,11 +21,34 @@ def get_columns():
 		{"label": _("Company"), "fieldname": "company", "fieldtype": "Data", "width": 200},
 		{"label": _("Agent"), "fieldname": "agent", "fieldtype": "Data", "width": 160},
 		{"label": _("Territory"), "fieldname": "territory", "fieldtype": "Link", "options": "Territory", "width": 120},
+		{"label": _("Primary Address"), "fieldname": "primary_address", "fieldtype": "Data", "width": 300},
+        {"label": _("Billing Address"), "fieldname": "billing_address", "fieldtype": "Data", "width": 300},
 		{"label": _("City"), "fieldname": "city", "fieldtype": "Data", "width": 150},
 		{"label": _("State"), "fieldname": "state", "fieldtype": "Data", "width": 130},
 		{"label": _("Pincode"), "fieldname": "pincode", "fieldtype": "Data", "width": 90},
 	]
 
+def full_address(alias):
+	fields = ("address_line1", "address_line2", "city", "state", "pincode", "country")
+	parts = ", ".join(f"NULLIF({alias}.{field}, '')" for field in fields)
+	return f"NULLIF(CONCAT_WS(', ', {parts}), '')"
+
+
+def linked_address(condition):
+	return f"""(
+		SELECT {full_address("ad")}
+		FROM `tabAddress` ad
+		INNER JOIN `tabDynamic Link` l
+			ON l.parent = ad.name
+			AND l.parenttype = 'Address'
+			AND l.parentfield = 'links'
+		WHERE l.link_doctype = 'Customer'
+			AND l.link_name = c.name
+			AND IFNULL(ad.disabled, 0) = 0
+			AND {condition}
+		ORDER BY ad.is_primary_address DESC, ad.modified DESC
+		LIMIT 1
+	)"""
 
 def get_data(filters):
 	meta = frappe.get_meta("Customer")
@@ -65,6 +88,15 @@ def get_data(filters):
 			{ccol(COMPANY_FIELD)} AS company,
 			{ccol(AGENT_FIELD)} AS agent,
 			c.territory AS territory,
+			COALESCE(
+    {full_address("pa")},
+    {linked_address("ad.is_primary_address = 1")},
+    ''
+) AS primary_address,
+COALESCE(
+    {linked_address("ad.address_type = 'Billing'")},
+    ''
+) AS billing_address,
 			GROUP_CONCAT(DISTINCT a.city SEPARATOR ', ') AS city,
 			GROUP_CONCAT(DISTINCT a.state SEPARATOR ', ') AS state,
 			GROUP_CONCAT(DISTINCT a.pincode SEPARATOR ', ') AS pincode
@@ -75,6 +107,8 @@ def get_data(filters):
 			AND dl.parenttype = 'Address'
 		LEFT JOIN `tabAddress` a
 			ON a.name = dl.parent
+		LEFT JOIN `tabAddress` pa
+            ON pa.name = c.customer_primary_address
 		WHERE 1 = 1 {conditions}
 		GROUP BY c.name
 		ORDER BY c.name
