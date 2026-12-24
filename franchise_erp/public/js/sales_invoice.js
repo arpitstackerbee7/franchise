@@ -93,6 +93,154 @@ frappe.ui.form.on("Sales Invoice", {
                     );
                 }
             });
+
+            if (frappe.user_roles.includes("System Manager")) {
+                frappe.db.get_single_value(
+                    "TZU Setting",
+                    "missing_serial_no_ledger_entry"
+                ).then((backfill_enabled) => {
+                    if (!backfill_enabled) return;
+                        const download_backfill_csv = (si_name, stage, records) => {
+                            const rows = records || [];
+                            const headers = [
+                                "sales_invoice",
+                                "posting_date",
+                                "item_code",
+                                "warehouse",
+                                "serial_no",
+                                "action",
+                                "preserve_current_status",
+                                "current_status",
+                                "current_warehouse",
+                                "current_company",
+                                "valuation_rate",
+                                "reason"
+                            ];
+                            const escape_csv = (val) => {
+                                const s = val === null || val === undefined ? "" : String(val);
+                                return `"${s.replace(/"/g, '""')}"`;
+                            };
+                            const csv = [
+                                headers.join(","),
+                                ...rows.map((row) => headers.map((h) => escape_csv(row[h])).join(","))
+                            ].join("\n");
+                            const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
+                            const url = URL.createObjectURL(blob);
+                            const safeName = (si_name || "sales_invoice").replace(/[\\/]/g, "_");
+                            const a = document.createElement("a");
+                            a.href = url;
+                            a.download = `serial_ledger_backfill_${safeName}_${stage}.csv`;
+                            document.body.appendChild(a);
+                            a.click();
+                            document.body.removeChild(a);
+                            URL.revokeObjectURL(url);
+                        };
+
+                        const show_backfill_dialog = ({ title, html, records, stage, can_apply, on_apply }) => {
+                            const d = new frappe.ui.Dialog({
+                                title: __(title),
+                                fields: [
+                                    { fieldtype: "HTML", fieldname: "summary_html" }
+                                ]
+                            });
+                            const downloadBtnId = `btn-dl-${frappe.utils.get_random(8)}`;
+                            d.fields_dict.summary_html.$wrapper.html(`
+                                ${html}
+                                <div style="margin-top: 12px;">
+                                    <button type="button" class="btn btn-default btn-sm" id="${downloadBtnId}">
+                                        ${__("Download CSV")} (${(records || []).length})
+                                    </button>
+                                </div>
+                            `);
+                            d.fields_dict.summary_html.$wrapper.find(`#${downloadBtnId}`).on("click", function () {
+                                download_backfill_csv(frm.doc.name, stage, records);
+                            });
+                            if (can_apply && on_apply) {
+                                d.set_primary_action(__("Yes, Apply Backfill"), function () {
+                                    d.hide();
+                                    on_apply();
+                                });
+                            } else {
+                                d.set_primary_action(__("Close"), function () {
+                                    d.hide();
+                                });
+                            }
+                            d.show();
+                        };
+
+                        frm.add_custom_button(
+                            __("Backfill Serial Ledger"),
+                            function () {
+                                frappe.call({
+                                    method: "franchise_erp.serial_ledger_backfill.backfill_serial_ledger",
+                                    args: {
+                                        sales_invoice: frm.doc.name,
+                                        dry_run: 1
+                                    },
+                                    freeze: true,
+                                    freeze_message: __("Checking Serial No Ledger..."),
+                                    callback: function (r) {
+                                        if (r.exc || !r.message) return;
+                                        const d = r.message;
+                                        const breakdown = Object.entries(d.skipped_breakdown || {})
+                                            .map(([k, v]) => `<li>${k}: <b>${v}</b></li>`)
+                                            .join("");
+                                        const summaryHtml = `
+                                            <div>
+                                                <p><b>Dry Run Preview (No data changed yet)</b></p>
+                                                <p>Will Insert (Missing Ledger Entries): <b>${d.to_insert_count}</b></p>
+                                                <p>Will Preserve Current Status (Moved/Delivered Later): <b>${d.preserve_status_count}</b></p>
+                                                <p>Will Skip: <b>${d.skipped_count}</b></p>
+                                                ${breakdown ? `<ul>${breakdown}</ul>` : ""}
+                                                <p>Errors: <b>${d.error_count}</b></p>
+                                            </div>
+                                        `;
+
+                                        const canApply = Boolean(d.to_insert_count && !d.error_count);
+                                        show_backfill_dialog({
+                                            title: "Backfill Serial Ledger Preview",
+                                            html: summaryHtml + (canApply ? "<p><b>Apply this backfill now?</b></p>" : ""),
+                                            records: d.records || [],
+                                            stage: "preview",
+                                            can_apply: canApply,
+                                            on_apply: function () {
+                                                frappe.call({
+                                                    method: "franchise_erp.serial_ledger_backfill.backfill_serial_ledger",
+                                                    args: {
+                                                        sales_invoice: frm.doc.name,
+                                                        dry_run: 0
+                                                    },
+                                                    freeze: true,
+                                                    freeze_message: __("Updating Serial No Ledger..."),
+                                                    callback: function (res) {
+                                                        if (!res.exc && res.message) {
+                                                            const done = res.message;
+                                                            show_backfill_dialog({
+                                                                title: "Backfill Serial Ledger Completed",
+                                                                html: `
+                                                                    <div>
+                                                                        <p>Inserted: <b>${done.inserted_count}</b></p>
+                                                                        <p>Preserved Status: <b>${done.preserve_status_count}</b></p>
+                                                                        <p>Skipped: <b>${done.skipped_count}</b></p>
+                                                                    </div>
+                                                                `,
+                                                                records: done.records || [],
+                                                                stage: "completed",
+                                                                can_apply: false
+                                                            });
+                                                            frm.reload_doc();
+                                                        }
+                                                    }
+                                                });
+                                            }
+                                        });
+                                    }
+                                });
+                            },
+                            __("Actions")
+                        );
+                });
+            }
         }
         if (frm.doc.custom_bulk_sales_return) {
             frm.set_df_property("return_against", "hidden", 1);

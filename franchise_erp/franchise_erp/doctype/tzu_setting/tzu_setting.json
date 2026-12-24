@@ -27,6 +27,7 @@
   "enable_pricing_rule",
   "require_grn_return_before_purchase_invoice_return",
   "recover_stock",
+  "missing_serial_no_ledger_entry",
   "column_break_qyul",
   "enable_whatsapp_notification",
   "enable_whatsapp_group_notification",
@@ -298,13 +299,19 @@
    "fieldname": "send_checkin_checkout_message_to_whatsapp_group",
    "fieldtype": "Check",
    "label": "Send Checkin Checkout Message to WhatsApp Group"
+  },
+  {
+   "default": "0",
+   "fieldname": "missing_serial_no_ledger_entry",
+   "fieldtype": "Check",
+   "label": "Missing Serial No Ledger Entry"
   }
  ],
  "grid_page_length": 50,
  "index_web_pages_for_search": 1,
  "issingle": 1,
  "links": [],
- "modified": "2026-12-14 17:42:35.392622",
+ "modified": "2026-12-23 21:17:01.201420",
  "modified_by": "Administrator",
  "module": "Franchise Erp",
  "name": "TZU Setting",

@@ -88,6 +88,7 @@ doc_events = {
    
    "Sales Invoice": {
         "autoname": "franchise_erp.utils.fy_naming.company_fy_autoname",
+        "before_cancel": "franchise_erp.pos_stock.before_cancel_consolidated_si",
         "validate":[
             # "franchise_erp.custom.promotional_scheme.apply_promotions",
                     # "franchise_erp.custom.sales_invoice.validate_overdue_invoice",
@@ -433,6 +434,7 @@ override_doctype_class = {
     # "HD Team": "franchise_erp.overrides.hd_team.CustomHDTeam",
     "Payment Reconciliation": "franchise_erp.overrides.payment_reconciliation.CustomPaymentReconciliation",
     "Serial and Batch Bundle": "franchise_erp.overrides.serial_and_batch_bundle.CustomSerialandBatchBundle",
+    "POS Invoice": "franchise_erp.overrides.pos_invoice.CustomPOSInvoice",
     "POS Closing Entry": "franchise_erp.overrides.pos_closing_entry.CustomPOSClosingEntry",
 
 }
@@ -741,8 +743,8 @@ has_permission = {
 # ----------------
 # before_request = ["franchise_erp.utils.before_request"]
 # after_request = ["franchise_erp.utils.after_request"]
-# before_request = ["franchise_erp.overrides.pos_closing_entry.apply_patch"]
-# before_job = ["franchise_erp.overrides.pos_closing_entry.apply_patch"]
+before_request = ["franchise_erp.overrides.pos_closing_entry.apply_patch"]
+before_job = ["franchise_erp.overrides.pos_closing_entry.apply_patch"]
 # Job Events
 # ----------
 # before_job = ["franchise_erp.utils.before_job"]
