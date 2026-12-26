@@ -677,9 +677,19 @@ def fix_pr_totals(doc, method):
     # ---------------- UPDATE CUSTOM FIELDS ----------------
     for item in doc.items:
         single_rate = item.net_rate
+        qty = abs(item.qty or 0)
 
-        item_gst = (item.net_amount / doc.net_total) * total_gst
-        single_item_gst = round(item_gst / item.qty, 2)
+        item_gst = abs(
+            (item.cgst_amount or 0)
+            + (item.sgst_amount or 0)
+            + (item.igst_amount or 0)
+        )
+        if not item_gst:
+            gst_rate = (item.cgst_rate or 0) + (item.sgst_rate or 0) + (item.igst_rate or 0)
+            if gst_rate:
+                item_gst = abs(item.net_amount or 0) * gst_rate / 100.0
+
+        single_item_gst = round(item_gst / qty, 2) if qty else 0
 
         frappe.db.set_value(
             "Purchase Receipt Item",

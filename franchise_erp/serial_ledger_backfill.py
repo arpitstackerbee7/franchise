@@ -100,15 +100,16 @@ def backfill_serial_ledger(sales_invoice, dry_run=1):
 
 		pending_serials = []
 		for serial in serials:
-			if serial in seen_serials:
+			serial_key = serial.upper()
+			if serial_key in seen_serials:
 				add_skip(serial, row.item_code, warehouse, "duplicate_in_invoice", "Duplicate serial in invoice rows.")
 				continue
-			seen_serials.add(serial)
+			seen_serials.add(serial_key)
 
-			if serial in si_recovered:
+			if serial_key in si_recovered:
 				add_skip(serial, row.item_code, warehouse, "already_in_si_ledger", "Inward entry already exists on this SI.")
 				continue
-			if serial in dn_recovered:
+			if serial_key in dn_recovered:
 				add_skip(serial, row.item_code, warehouse, "already_in_dret_ledger", "Inward entry already exists on Return DN.")
 				continue
 
@@ -480,8 +481,9 @@ def _get_existing_inward_serials(doc):
 			AND sbe.serial_no IS NOT NULL
 	"""
 
-	si_serials = set(
-		frappe.db.sql(
+	si_serials = {
+		s.upper()
+		for s in frappe.db.sql(
 			base.format(
 				join_clause="",
 				where_clause="sle.voucher_type = 'Sales Invoice' AND sle.voucher_no = %s",
@@ -489,13 +491,15 @@ def _get_existing_inward_serials(doc):
 			doc.name,
 			pluck=True,
 		)
-	)
+		if s
+	}
 
 	dn_serials = set()
 	bulk_return = doc.get("custom_bulk_sales_return")
 	if bulk_return:
-		dn_serials = set(
-			frappe.db.sql(
+		dn_serials = {
+			s.upper()
+			for s in frappe.db.sql(
 				base.format(
 					join_clause="INNER JOIN `tabDelivery Note` dn ON dn.name = sle.voucher_no",
 					where_clause=(
@@ -508,7 +512,8 @@ def _get_existing_inward_serials(doc):
 				bulk_return,
 				pluck=True,
 			)
-		)
+			if s
+		}
 
 	return si_serials, dn_serials
 
