@@ -13,3 +13,4 @@ franchise_erp.patches.v1_0.add_role_profile_permissions
 franchise_erp.patches.v1_0.add_module_profile_permissions
 franchise_erp.patches.remove_je_naming_series_options
 franchise_erp.patches.remove_van_custom_fields
+franchise_erp.patches.fix_pr_single_item_input_gst
