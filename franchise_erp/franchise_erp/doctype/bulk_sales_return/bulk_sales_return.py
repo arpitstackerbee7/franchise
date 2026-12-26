@@ -12,6 +12,24 @@ class BulkSalesReturn(Document):
         self.validate_customer()
         self.validate_qty()
         self.validate_billing_addresses()
+        self.validate_serials_company()
+
+    # -------------------------------------------------------------------------
+    # SERIAL COMPANY / NON-PRT VALIDATION (#2)
+    # -------------------------------------------------------------------------
+
+    def validate_serials_company(self):
+        if not self.company:
+            return
+
+        for row in self.items or []:
+            if not row.serial_nos:
+                continue
+
+            for serial_no in _split_serial_nos(row.serial_nos):
+                if not frappe.db.exists("Serial No", serial_no):
+                    continue
+                validate_serial_company_for_return(serial_no, self.company)
 
     # -------------------------------------------------------------------------
     # DUPLICATE SERIAL PROTECTION
@@ -2845,6 +2863,93 @@ def get_sales_invoice_returnable_items(
 # COMMON SI / DN SERIAL SOURCE
 # =============================================================================
 
+def _split_serial_nos(raw_serials):
+    """Split newline or comma separated serial numbers cleanly."""
+    return [
+        s.strip()
+        for s in (raw_serials or "").replace(",", "\n").splitlines()
+        if s.strip()
+    ]
+
+
+def validate_serial_company_for_return(serial_no, company, serial_doc=None):
+    """Ensure a serial belongs to company (or was returned by customer via PRT)."""
+    if not serial_doc:
+        serial_doc = frappe.db.get_value(
+            "Serial No",
+            serial_no,
+            ["name", "status", "warehouse", "company"],
+            as_dict=True,
+        )
+    if not serial_doc:
+        return None
+
+    if serial_doc.status == "Active":
+        warehouse_company = None
+        if serial_doc.warehouse:
+            warehouse_company = frappe.db.get_value(
+                "Warehouse",
+                serial_doc.warehouse,
+                "company",
+            )
+        current_company = warehouse_company or serial_doc.company
+        if current_company and current_company != company:
+            frappe.throw(
+                _("Serial No {0} is currently available in warehouse {1} under company {2}. It cannot be returned against company {3}.").format(
+                    serial_no,
+                    serial_doc.warehouse or _("Not Set"),
+                    current_company,
+                    company,
+                )
+            )
+
+    elif serial_doc.status == "Delivered":
+        last_entry = frappe.db.sql(
+            """
+            SELECT
+                sle.company,
+                sle.voucher_type,
+                sle.voucher_no,
+                sbb.type_of_transaction
+            FROM `tabStock Ledger Entry` sle
+            INNER JOIN `tabSerial and Batch Bundle` sbb
+                ON sbb.name = sle.serial_and_batch_bundle
+            INNER JOIN `tabSerial and Batch Entry` sbe
+                ON sbe.parent = sbb.name
+            WHERE sbe.serial_no = %s
+                AND sle.is_cancelled = 0
+                AND sbb.docstatus = 1
+                AND sbb.is_cancelled = 0
+            ORDER BY
+                sle.posting_datetime DESC,
+                sle.creation DESC
+            LIMIT 1
+            """,
+            serial_no,
+            as_dict=True,
+        )
+
+        if last_entry:
+            last = last_entry[0]
+            if last.company and last.company != company and last.type_of_transaction == "Outward":
+                is_customer_prt = (
+                    last.voucher_type == "Purchase Receipt"
+                    and bool(frappe.db.get_value("Purchase Receipt", last.voucher_no, "is_return"))
+                )
+                if not is_customer_prt:
+                    frappe.throw(
+                        _("Serial No {0} was last delivered via {1} {2} under company {3}. It cannot be returned against company {4}.").format(
+                            serial_no,
+                            last.voucher_type,
+                            last.voucher_no,
+                            last.company,
+                            company,
+                        )
+                    )
+
+    return serial_doc
+
+
 @frappe.whitelist()
 def get_return_source_from_serial(serial_no, company, customer=None):
 
@@ -2857,36 +2962,7 @@ def get_return_source_from_serial(serial_no, company, customer=None):
         return None
 
     serial_doc = frappe.get_doc("Serial No", serial_no)
-
-    # =========================================================================
-    # CURRENT STOCK COMPANY VALIDATION
-    # Reject an Active serial if its current warehouse belongs to another
-    # company. Warehouse company is authoritative; Serial No company is fallback.
-    # =========================================================================
-
-    if serial_doc.status == "Active":
-
-        warehouse_company = None
-
-        if serial_doc.warehouse:
-            warehouse_company = frappe.db.get_value(
-                "Warehouse",
-                serial_doc.warehouse,
-                "company"
-            )
-
-        current_company = warehouse_company or serial_doc.company
-
-        if current_company and current_company != company:
-
-            frappe.throw(
-                _("Serial No {0} is currently available in warehouse {1} under company {2}. It cannot be returned against company {3}.").format(
-                    serial_no,
-                    serial_doc.warehouse or _("Not Set"),
-                    current_company,
-                    company
-                )
-            )
+    validate_serial_company_for_return(serial_no, company, serial_doc=serial_doc)
 
     # =========================================================================
     # FIRST: SALES INVOICE
@@ -2943,11 +3019,7 @@ def get_return_source_from_serial(serial_no, company, customer=None):
 
     for si_item in si_items:
 
-        actual_serials = [
-            s.strip()
-            for s in (si_item.serial_no or "").split("\n")
-            if s.strip()
-        ]
+        actual_serials = _split_serial_nos(si_item.serial_no)
 
         if serial_no not in actual_serials:
             continue
@@ -2971,11 +3043,7 @@ def get_return_source_from_serial(serial_no, company, customer=None):
         for r in returned_serials:
 
             if r.serial_no:
-                already_returned.extend(
-                    s.strip()
-                    for s in r.serial_no.split("\n")
-                    if s.strip()
-                )
+                already_returned.extend(_split_serial_nos(r.serial_no))
 
         if serial_no in already_returned:
             continue
@@ -3086,11 +3154,7 @@ def get_return_source_from_serial(serial_no, company, customer=None):
 
     for dn_item in dn_items:
 
-        original_serials = [
-            s.strip()
-            for s in (dn_item.serial_no or "").split("\n")
-            if s.strip()
-        ]
+        original_serials = _split_serial_nos(dn_item.serial_no)
 
         if serial_no not in original_serials:
             continue
@@ -3114,11 +3178,7 @@ def get_return_source_from_serial(serial_no, company, customer=None):
         for returned in returned_serials:
 
             if returned.serial_no:
-                already_returned.extend(
-                    s.strip()
-                    for s in returned.serial_no.split("\n")
-                    if s.strip()
-                )
+                already_returned.extend(_split_serial_nos(returned.serial_no))
 
         if serial_no in already_returned:
             continue
@@ -3148,6 +3208,37 @@ def get_return_source_from_serial(serial_no, company, customer=None):
         )
 
         si_item = si_items[0] if si_items else None
+
+        # #3: Also check if this serial was already returned via a Sales Invoice Return
+        if si_item:
+            si_returned_rows = frappe.db.sql(
+                """
+                SELECT sii2.serial_no
+                FROM `tabSales Invoice Item` sii2
+                INNER JOIN `tabSales Invoice` si2
+                    ON si2.name = sii2.parent
+                WHERE si2.docstatus = 1
+                AND si2.is_return = 1
+                AND sii2.sales_invoice_item = %s
+                """,
+                si_item.name,
+                as_dict=True,
+            )
+            si_already_returned = []
+            for r in si_returned_rows:
+                if r.serial_no:
+                    si_already_returned.extend(_split_serial_nos(r.serial_no))
+            if serial_no in si_already_returned:
+                continue
+
+        # #4: Reject unbilled Delivery Note serials at scan time instead of failing later in job
+        if not si_item:
+            frappe.throw(
+                _("Serial No {0} was delivered via Delivery Note {1}, but no submitted Sales Invoice exists for it yet. Please create and submit the Sales Invoice first.").format(
+                    serial_no,
+                    dn_item.delivery_note,
+                )
+            )
 
         return {
             "source_type": "Delivery Note",
